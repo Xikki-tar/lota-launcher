@@ -87,6 +87,7 @@ strip_bundled_wayland_libs() {
     chmod +x "$appimagetool"
   fi
 
+  chmod -R a+rX "$app_dir"
   ARCH="$arch" APPIMAGE_EXTRACT_AND_RUN=1 "$appimagetool" --no-appstream "$app_dir" "$appimage"
   rm -rf "$work_dir"
 }

@@ -108,7 +108,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path portable/lota-launcher-portable -Force
           Copy-Item app/src-tauri/target/release/lota-launcher.exe portable/lota-launcher-portable/
-          Copy-Item app/src-tauri/target/release/backend.exe portable/lota-launcher-portable/
+          Copy-Item build/windows/dist/backend.exe portable/lota-launcher-portable/
           Copy-Item updater/src-tauri/target/release/updater.exe portable/lota-launcher-portable/
           Compress-Archive -Path portable/lota-launcher-portable/* -DestinationPath lota-launcher-portable-windows.zip
 
