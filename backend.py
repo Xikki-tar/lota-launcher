@@ -1411,10 +1411,10 @@ def _publish_failure(failure: PlayFailure, context: dict[str, str], log_path: Pa
         })
 
 
-def _ensure_forge(versions_dir: Path, java_path: str, game_dir: Path, status) -> str:
-    from minecraft.mc_client import ensure_forge_version
+def _ensure_loader(versions_dir: Path, java_path: str, game_dir: Path, status, tags: list[str] | None) -> str:
+    from minecraft.mc_client import ensure_loader_version
     try:
-        return ensure_forge_version(versions_dir, java_path, game_dir, status=status)
+        return ensure_loader_version(versions_dir, java_path, game_dir, status=status, tags=tags)
     except OSError as exc:
         if not is_java_start_failure(exc, java_path):
             raise
@@ -1424,7 +1424,7 @@ def _ensure_forge(versions_dir: Path, java_path: str, game_dir: Path, status) ->
             raise
         if has_java_failure(str(exc)):
             raise JavaError(t("play_error_java_crash"), str(exc)) from exc
-        raise PlayError(t("play_error_forge"), str(exc), kind="forge") from exc
+        raise PlayError(t("play_error_loader"), str(exc), kind="loader") from exc
 
 
 def _spawn_game(argv: list[str], cwd) -> subprocess.Popen:
@@ -1528,11 +1528,9 @@ def play_start():
             settings = load_settings()
             _report_environment(report, settings)
             allow_update = True
-            build_key = service.ensure_latest_build_selected(
+            build_key, game_dir, tags = service.ensure_latest_build_selected(
                 status=set_status, progress=set_progress, allow_build_update=allow_update
             )
-            if not build_key:
-                raise PlayError(t("play_error_build_unavailable"), kind="build")
             context["build"] = build_key
             print(f"[play] build selected: {build_key}", flush=True)
             report.step("build check")
@@ -1554,9 +1552,6 @@ def play_start():
             from minecraft.mc_client import prepare_version
             from minecraft.mc_launch import build_launch_spec
 
-            lib = _lib()
-            build_item = lib.find_build(lib.load_catalog("", prefer_remote=False).builds, build_key)
-            game_dir = lib.build_install_dir(build_item) if build_item else get_data_dir() / "library" / build_key
             if not game_dir.is_dir():
                 game_dir = get_data_dir() / "minecraft"
 
@@ -1567,8 +1562,8 @@ def play_start():
             try:
                 shared_game_dir = get_data_dir() / "minecraft"
                 versions_dir = shared_game_dir / "versions"
-                version_id = _ensure_forge(versions_dir, java_path, shared_game_dir, set_status)
-                report.step("forge ready")
+                version_id = _ensure_loader(versions_dir, java_path, shared_game_dir, set_status, tags)
+                report.step(f"loader ready: {version_id}")
                 prepared = prepare_version(version_id, progress=set_progress, status=set_status)
                 _report_version(report, prepared)
                 report.step("libraries and assets ready")

@@ -61,7 +61,7 @@ def _classpath(prepared: PreparedVersion) -> str:
     if version_jar.exists():
         libs.append(str(version_jar))
     sep = ";" if _os_name() == "windows" else ":"
-    return sep.join(libs)
+    return sep.join(dict.fromkeys(libs))
 
 
 def _apply_rules(rules: list[dict] | None) -> bool:

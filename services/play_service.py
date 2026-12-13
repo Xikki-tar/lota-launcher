@@ -23,7 +23,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from auth.api_base import get_api_base
 from auth.auth_storage import get_data_dir, load_auth_data, load_settings, save_settings
 from auth.java_finder import JAVA_EXECUTABLE_NAMES, find_java_candidates, get_java_major_version, get_java_version, is_safe_java_path
-from minecraft.mc_client import ensure_forge_version, prepare_version, report_download_bytes
+from minecraft.mc_client import ensure_loader_version, prepare_version, report_download_bytes
 from minecraft.mc_launch import build_launch_spec
 from services.build_sync import (
     CLOSED_DIR,
@@ -63,28 +63,6 @@ def _shared_game_dir() -> Path:
 
 def _shared_versions_dir() -> Path:
     return _shared_game_dir() / "versions"
-
-
-def _pick_build_dir() -> Path | None:
-    settings = load_settings()
-    selected = str(settings.get("selected_build") or "").strip()
-    base = get_data_dir() / "library"
-    if not base.exists():
-        return None
-    if selected:
-        candidate = base / selected
-        if candidate.exists() and candidate.is_dir():
-            return candidate
-    candidates = []
-    for path in base.iterdir():
-        if not path.is_dir():
-            continue
-        if (path / "mods").exists() or (path / "config").exists() or (path / "resourcepacks").exists():
-            candidates.append(path)
-    if not candidates:
-        return None
-    candidates.sort(key=lambda item: item.stat().st_mtime, reverse=True)
-    return candidates[0]
 
 
 def _build_dir_has_payload(path: Path) -> bool:
@@ -295,7 +273,7 @@ class PlayWorker(QThread):
                 emit_progress(_download_progress_percent(value))
 
             emit_progress(DOWNLOAD_PROGRESS_START)
-            play_service.ensure_latest_build_selected(
+            _, game_dir, tags = play_service.ensure_latest_build_selected(
                 status=self.status.emit,
                 progress=on_download_progress,
                 allow_build_update=self.allow_build_update,
@@ -336,8 +314,6 @@ class PlayWorker(QThread):
                     "download_natives": t("play_status_natives"),
                     "download_asset_index": t("play_status_assets_index"),
                     "download_assets": t("play_status_assets"),
-                    "download_forge_installer": t("play_status_forge_installer"),
-                    "install_forge": t("play_status_forge_install"),
                 }
                 self.status.emit(status_map.get(message, message))
 
@@ -346,8 +322,9 @@ class PlayWorker(QThread):
                     return
                 on_download_progress(max(0, min(100, int(done * 100 / total))))
 
-            game_dir = _pick_build_dir() or _shared_game_dir()
-            version_id = ensure_forge_version(_shared_versions_dir(), java_path, _shared_game_dir(), status=on_status)
+            version_id = ensure_loader_version(
+                _shared_versions_dir(), java_path, _shared_game_dir(), status=self.status.emit, tags=tags
+            )
             emit_progress(DOWNLOAD_PROGRESS_START)
             prepared = prepare_version(version_id, progress=on_progress, status=on_status)
 
@@ -511,7 +488,9 @@ class PlayService:
             "can_launch_current": can_launch_current,
         }
 
-    def ensure_latest_build_selected(self, status=None, progress=None, *, allow_build_update: bool = True) -> str | None:
+    def ensure_latest_build_selected(
+        self, status=None, progress=None, *, allow_build_update: bool = True
+    ) -> tuple[str, Path, list[str] | None]:
         library_service = LibraryService(get_data_dir(), get_api_base)
         settings = load_settings()
         selected = str(settings.get("selected_build") or "").strip()
@@ -542,28 +521,35 @@ class PlayService:
             )
 
             if selected_item is not None:
+                meta = library_service.load_build_meta(selected_item)
+                if selected_source_item is None and _build_dir_has_payload(selected_dir):
+                    print(f"[play] source of instance {selected} is not in the catalog, launching installed files", flush=True)
+                    return selected, selected_dir, meta.get("tags")
+
                 expected = library_service.expected_build_updated_at(selected_source_item or selected_item)
-                installed = library_service.load_build_meta(selected_item).get("updated_at")
+                installed = meta.get("updated_at")
+                tags = (selected_source_item or selected_item).get("tags")
                 if library_service.is_build_up_to_date(selected_item, source_item=selected_source_item):
                     print(f"[play] selected build {selected} is up to date (updated_at {installed or '-'})", flush=True)
-                    return selected
-                if not allow_build_update and _build_dir_has_payload(selected_dir):
+                elif not allow_build_update and _build_dir_has_payload(selected_dir):
                     print(f"[play] selected build {selected} is outdated but updates are not allowed, launching installed files", flush=True)
-                    return selected
-                print(f"[play] selected build {selected} needs download: installed {installed or 'nothing'}, server {expected or '-'}", flush=True)
-                self._download_build_for_play(
-                    library_service,
-                    selected_item,
-                    token,
-                    status=status,
-                    progress=progress,
-                    source_item=selected_source_item,
-                )
-                return selected
+                    if "tags" in meta:
+                        tags = meta["tags"]
+                else:
+                    print(f"[play] selected build {selected} needs download: installed {installed or 'nothing'}, server {expected or '-'}", flush=True)
+                    self._download_build_for_play(
+                        library_service,
+                        selected_item,
+                        token,
+                        status=status,
+                        progress=progress,
+                        source_item=selected_source_item,
+                    )
+                return selected, library_service.build_install_dir(selected_item), tags
 
             if _build_dir_has_payload(selected_dir):
                 print(f"[play] selected build {selected} is not in the catalog, launching installed files", flush=True)
-                return selected
+                return selected, selected_dir, library_service.load_build_meta(selected_dir).get("tags")
             print(f"[play] selected build {selected} is not in the catalog and not installed, falling back to latest", flush=True)
 
         builds = [
@@ -585,7 +571,7 @@ class PlayService:
         settings["selected_build"] = build_key
         save_settings(settings)
         emit_status("play_status_build_selected")
-        return build_key
+        return build_key, library_service.build_install_dir(latest), latest.get("tags")
 
     def _build_latest_sort_key(self, item: dict) -> tuple:
         def as_int(value) -> int:

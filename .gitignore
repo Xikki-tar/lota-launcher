@@ -34,3 +34,4 @@ auth/build_api.py
 *.swo
 *~
 LIST.md
+/DOCS.md

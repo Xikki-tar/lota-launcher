@@ -311,8 +311,8 @@ class LibraryService:
     def expected_build_updated_at(self, item: dict) -> str:
         return str(item.get("updated_at") or item.get("created_at") or "").strip()
 
-    def load_build_meta(self, item: dict) -> dict:
-        meta_path = self.build_meta_path(item)
+    def load_build_meta(self, item: dict | Path) -> dict:
+        meta_path = item / self.BUILD_META_FILE_NAME if isinstance(item, Path) else self.build_meta_path(item)
         if not meta_path.exists():
             return {}
         try:
@@ -340,6 +340,7 @@ class LibraryService:
             "target_build_key": self.build_key(target_item),
             "updated_at": self.expected_build_updated_at(source),
             "version": str(source.get("version") or ""),
+            "tags": source.get("tags") or [],
             "installed_at": int(time.time()),
             "managed_files": managed_files or [],
         }

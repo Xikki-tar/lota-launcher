@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import ssl
 import threading
@@ -20,6 +21,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.ssl_ import create_urllib3_context
 
 from auth.auth_storage import get_data_dir
+from window.i18n import t
 
 MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 ASSETS_BASE_URL = "https://resources.download.minecraft.net"
@@ -33,9 +35,9 @@ DEFAULT_LIBRARY_MIRRORS = [
 
 MC_VERSION = "1.20.1"
 FORGE_VERSION = "47.4.0"
-FORGE_MAVEN_BASE = (
-    f"https://maven.minecraftforge.net/net/minecraftforge/forge/{MC_VERSION}-{FORGE_VERSION}"
-)
+FORGE_MAVEN_BASE = "https://maven.minecraftforge.net/net/minecraftforge/forge"
+FORGE_METADATA_URL = "https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json"
+NEOFORGE_MAVEN_BASE = "https://maven.neoforged.net/releases/net/neoforged/neoforge"
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 REQUEST_TIMEOUT = (10, 60)
 DOWNLOAD_RETRIES = 8
@@ -311,14 +313,6 @@ def _normalize_url(url: str) -> str:
     return url.replace("maven.minecrafteforge.net", "maven.minecraftforge.net")
 
 
-def _check_url_exists(url: str) -> bool:
-    try:
-        r = _get_session().head(_normalize_url(url), timeout=(5, 10), allow_redirects=True)
-        return r.status_code < 400
-    except Exception:
-        return False
-
-
 def _rule_allows(rule: dict) -> bool:
     if not isinstance(rule, dict):
         return True
@@ -405,101 +399,88 @@ def get_latest_release_id() -> str:
     return str(latest)
 
 
-def get_forge_version_id() -> str:
-    return f"{MC_VERSION}-forge-{FORGE_VERSION}"
+def get_loader_artifact(tags: list[str] | None) -> tuple[str, str, str]:
+    matches = set()
+    for tag in tags if isinstance(tags, list) else []:
+        if isinstance(tag, str):
+            match = re.fullmatch(r"(neoforge|forge)([0-9]+(?:\.[0-9]+){2,3}(?:-beta)?)", tag.strip().lower())
+            if match:
+                matches.add(match.groups())
+    if len(matches) > 1:
+        raise RuntimeError(f"Conflicting loader tags: {', '.join(loader + version for loader, version in sorted(matches))}")
+
+    loader, version = next(iter(matches), ("forge", FORGE_VERSION))
+    if loader == "neoforge":
+        name = f"neoforge-{version}"
+        return "NeoForge", name, f"{NEOFORGE_MAVEN_BASE}/{version}/{name}-installer.jar"
+
+    if version == FORGE_VERSION:
+        coordinate = f"{MC_VERSION}-{version}"
+    else:
+        metadata = _download_json(FORGE_METADATA_URL)
+        coordinates = [
+            f"{minecraft}-{version}"
+            for minecraft, releases in metadata.items()
+            if re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", minecraft) and f"{minecraft}-{version}" in releases
+        ]
+        if len(coordinates) != 1:
+            raise RuntimeError(f"Forge {version} has no unique Minecraft version in the Forge catalog")
+        coordinate = coordinates[0]
+    minecraft = coordinate.split("-", 1)[0]
+    return "Forge", f"{minecraft}-forge-{version}", f"{FORGE_MAVEN_BASE}/{coordinate}/forge-{coordinate}-installer.jar"
 
 
-def ensure_forge_version(versions_dir: Path, java_path: str, game_dir: Path, status: StatusCallback = None) -> str:
-    version_id = get_forge_version_id()
+def ensure_loader_version(
+    versions_dir: Path,
+    java_path: str,
+    game_dir: Path,
+    status: StatusCallback = None,
+    *,
+    tags: list[str] | None = None,
+) -> str:
+    loader, version_id, installer_url = get_loader_artifact(tags)
     ver_dir = versions_dir / version_id
     json_path = ver_dir / f"{version_id}.json"
-    jar_path = ver_dir / f"{version_id}.jar"
-
-    if json_path.exists() and jar_path.exists():
-        print(f"[forge] {version_id} already installed", flush=True)
+    installed = ver_dir / ".lota-loader-installed"
+    legacy_forge = version_id == f"{MC_VERSION}-forge-{FORGE_VERSION}" and (ver_dir / f"{version_id}.jar").is_file()
+    if json_path.is_file() and (installed.is_file() or legacy_forge):
+        print(f"[loader] {version_id} already installed", flush=True)
         return version_id
 
-    print(f"[forge] {version_id} not installed (json {json_path.exists()}, jar {jar_path.exists()})", flush=True)
-    ver_dir.mkdir(parents=True, exist_ok=True)
-    json_url = f"{FORGE_MAVEN_BASE}/forge-{MC_VERSION}-{FORGE_VERSION}.json"
-    jar_url = f"{FORGE_MAVEN_BASE}/forge-{MC_VERSION}-{FORGE_VERSION}.jar"
-
-    if _check_url_exists(json_url):
-        print(f"[forge] trying direct download: {json_url}", flush=True)
-        try:
-            data = _download_json(json_url, json_path)
-            real_id = str(data.get("id") or version_id)
-            if real_id != version_id:
-                print(f"[forge] version json declares id {real_id}", flush=True)
-                ver_dir = versions_dir / real_id
-                ver_dir.mkdir(parents=True, exist_ok=True)
-                json_path = ver_dir / f"{real_id}.json"
-                json_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-                jar_path = ver_dir / f"{real_id}.jar"
-                version_id = real_id
-
-            _download_file(jar_url, jar_path, None, None)
-            print(f"[forge] {version_id} installed by direct download", flush=True)
-            return version_id
-        except Exception as exc:
-            print(f"[forge] direct download failed, falling back to installer: {type(exc).__name__}: {exc}", flush=True)
-    else:
-        print(f"[forge] no version json on maven ({json_url}), using installer", flush=True)
-
     if status:
-        status("download_forge_installer")
+        status(t("play_status_loader_download").format(loader=loader))
 
-    installer_name = f"forge-{MC_VERSION}-{FORGE_VERSION}-installer.jar"
-    installer_url = f"{FORGE_MAVEN_BASE}/{installer_name}"
-    installer_path = versions_dir / installer_name
-    _download_file(installer_url, installer_path, None, None)
+    installer_path = versions_dir / installer_url.rsplit("/", 1)[1]
+    _download_file(installer_url, installer_path)
     if not zipfile.is_zipfile(installer_path):
         installer_path.unlink(missing_ok=True)
-        _download_file(installer_url, installer_path, None, None)
-    _ensure_readable_jar(installer_path, "Forge installer")
-
-    installer_runtime_path = ver_dir / "installer.jar"
-    installer_runtime_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_runtime_path = installer_runtime_path.with_suffix(".jar.tmp")
-    shutil.copy2(installer_path, tmp_runtime_path)
-    tmp_runtime_path.replace(installer_runtime_path)
-    _ensure_readable_jar(installer_runtime_path, "Forge runtime installer")
+        _download_file(installer_url, installer_path)
+    _ensure_readable_jar(installer_path, f"{loader} installer")
 
     if status:
-        status("install_forge")
+        status(t("play_status_loader_install").format(loader=loader))
 
     import subprocess
 
     _ensure_launcher_profile(game_dir)
-    cmd = [java_path, "-jar", str(installer_path), "--installClient"]
+    cmd = [java_path, "-jar", str(installer_path.resolve()), "--installClient", str(game_dir.resolve())]
     creationflags = 0
     if platform.system() == "Windows":
         from desktop_integration import windows_hidden_subprocess_kwargs
 
         creationflags = int(windows_hidden_subprocess_kwargs().get("creationflags", 0) or 0)
-    print(f"[forge] running installer: {' '.join(cmd)} (cwd {game_dir})", flush=True)
+    print(f"[loader] installing {version_id} in {game_dir}", flush=True)
     started = time.monotonic()
     proc = subprocess.run(cmd, cwd=str(game_dir), capture_output=True, text=True, creationflags=creationflags)
-    print(f"[forge] installer exited with code {proc.returncode} in {time.monotonic() - started:.1f}s", flush=True)
-    if proc.returncode != 0:
-        msg = (proc.stderr or proc.stdout or "").strip()
+    print(f"[loader] installer exited with code {proc.returncode} in {time.monotonic() - started:.1f}s", flush=True)
+    if proc.returncode != 0 or not json_path.is_file():
+        msg = "\n".join(output.strip() for output in (proc.stdout, proc.stderr) if output)
         for line in msg.splitlines()[-30:]:
-            print(f"[forge]   {line}", flush=True)
-        raise RuntimeError(msg or "Forge installer failed")
+            print(f"[loader]   {line}", flush=True)
+        raise RuntimeError(f"{loader} installation failed for {version_id}\n{msg}".rstrip())
 
-    if json_path.exists() and jar_path.exists():
-        print(f"[forge] {version_id} installed by installer", flush=True)
-        return version_id
-
-    # Fallback: installer may have created a different version id
-    if ver_dir.exists():
-        for p in ver_dir.iterdir():
-            if p.name.endswith(".json"):
-                print(f"[forge] installer produced version {p.stem} instead of {version_id}", flush=True)
-                return p.stem
-
-    print(f"[forge] installer finished but {json_path.name} / {jar_path.name} are missing", flush=True)
-    raise RuntimeError("Forge version files not found after install")
+    installed.touch()
+    return version_id
 
 
 def _ensure_launcher_profile(game_dir: Path) -> None:
