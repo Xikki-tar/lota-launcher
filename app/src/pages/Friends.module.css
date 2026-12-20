@@ -1,403 +1,131 @@
-.content {
+.friends {
   flex: 1;
   min-height: 0;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: var(--gap) 4% 5vh;
+  display: grid;
+  grid-template-columns: minmax(255px, 30%) minmax(0, 1fr);
+  gap: 4%;
+  color: #efe1cf;
+  font-size: 13px;
+}
+.friends aside, .friends section {
   display: flex;
   flex-direction: column;
-  padding: 22px 22px 20px;
+  min-height: 0;
 }
-
-.pageTitle {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  color: #F7E4C8;
-  margin-bottom: 10px;
-  flex-shrink: 0;
-}
-
-.tabTitle {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 1.2px;
+.friends aside { gap: 4px }
+.label {
+  font-size: 12px;
   text-transform: uppercase;
-  color: #9C8368;
-  margin-bottom: 14px;
-  flex-shrink: 0;
+  letter-spacing: 1.4px;
+  color: #aa9076;
+  margin: 6px 0 12px;
 }
-
-.loading { color: #CBB79E; font-size: 13px; flex-shrink: 0; }
-.section {
-  background: linear-gradient(135deg, #1D1712 0%, #261C13 100%);
-  border: 1px solid #3A2A1A;
-  border-radius: 18px;
-  padding: 14px 16px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex-shrink: 0;
+.friends button, .friends input {
+  font: inherit;
+  color: #dbcbb7;
+  border: 1px solid #392c1f;
+  border-radius: 7px;
+  background: transparent;
+  padding: 10px 14px;
 }
-
-.requestsSections {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.friends button { cursor: pointer }
+.friends button:hover { background: #1d160f; color: #ffdfa8 }
+.friends button:disabled { opacity: .5; cursor: default }
+.friends button:focus-visible, .friends input:focus { outline: 1px solid var(--gold); outline-offset: -1px }
+.friends svg {
+  width: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
-
-.sectionHeader {
+.friends aside button {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-}
-
-.sectionTitle {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 1.1px;
-  text-transform: uppercase;
-  color: #9C8368;
-}
-
-.countBadge {
-  font-size: 11px;
-  font-weight: 700;
-  color: #9C8368;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 10px;
-  padding: 2px 8px;
-  min-width: 22px;
-  text-align: center;
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.groupLabel {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  color: #7A6450;
-  padding: 2px 0;
-}
-
-.empty {
-  color: #CBB79E;
-  font-size: 14px;
-}
-
-.friendCard {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 12px;
-}
-
-.friendCardHeader {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.rankTag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 42px;
-  min-height: 28px;
-  padding: 2px 6px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 700;
-  flex-shrink: 0;
-  letter-spacing: 0.3px;
-}
-
-@keyframes gradientFlow {
-  0%   { background-position: 0% 50%; }
-  50%  { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
-.rankTagGrad {
-  background: linear-gradient(90deg, var(--c1), var(--c2), var(--c1));
-  background-size: 200% 100%;
-  animation: gradientFlow 3s linear infinite;
-}
-
-.friendUsername {
-  font-size: 14px;
-  font-weight: 700;
-  color: #F7E4C8;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-}
-
-.friendMeta {
-  font-size: 12px;
-  color: #7A6450;
-}
-
-.friendCardActions {
-  display: flex;
-  gap: 6px;
-  justify-content: flex-end;
-  margin-top: 2px;
-}
-
-@keyframes tabFadeIn { from { opacity: 0; } to { opacity: 1; } }
-.tabFade { opacity: 0; }
-
-.friendInfo {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.friendName {
-  font-size: 14px;
-  font-weight: 700;
-  color: #F7E4C8;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.friendStatus {
-  font-size: 12px;
-  color: #CBB79E;
-}
-
-.friendActions {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.sidebarSection {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  color: #9C8368;
-  flex-shrink: 0;
-}
-
-.btnNavActive {
-  width: 100%;
-  padding: 9px 14px;
-  background: rgba(120, 120, 120, 0.55);
-  color: rgba(245, 245, 245, 0.9);
-  border: 1px solid rgba(170, 170, 170, 0.6);
-  border-radius: 12px;
-  font-size: 14px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s;
-  min-height: 36px;
-  flex-shrink: 0;
-}
-
-.btnNavActive:hover {
-  background: rgba(140, 140, 140, 0.7);
-}
-
-.btnNavInactive {
-  width: 100%;
-  padding: 9px 14px;
-  background: linear-gradient(135deg, rgba(245, 180, 73, 0.9) 0%, rgba(224, 118, 43, 0.9) 100%);
-  color: #1A120B;
-  border: 1px solid rgba(240, 193, 107, 0.8);
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s;
-  min-height: 36px;
-  flex-shrink: 0;
-}
-
-.btnNavInactive:hover {
-  background: linear-gradient(135deg, rgba(255, 208, 107, 0.95) 0%, rgba(240, 139, 62, 0.95) 100%);
-}
-
-.btnAddFriend {
-  width: 100%;
-  padding: 9px 14px;
-  background: linear-gradient(135deg, rgba(245, 180, 73, 0.9) 0%, rgba(224, 118, 43, 0.9) 100%);
-  color: #1A120B;
-  border: 1px solid rgba(240, 193, 107, 0.8);
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 800;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s;
-  min-height: 36px;
-  flex-shrink: 0;
-}
-
-.btnAddFriend:hover {
-  background: linear-gradient(135deg, rgba(255, 208, 107, 0.95) 0%, rgba(240, 139, 62, 0.95) 100%);
-}
-
-.btnBack {
-  width: 100%;
-  padding: 9px 14px;
-  background: linear-gradient(135deg, rgba(245, 180, 73, 0.9) 0%, rgba(224, 118, 43, 0.9) 100%);
-  color: #1A120B;
-  border: 1px solid rgba(240, 193, 107, 0.8);
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 800;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s;
-  min-height: 36px;
-  flex-shrink: 0;
-}
-
-.btnBack:hover {
-  background: linear-gradient(135deg, rgba(255, 208, 107, 0.95) 0%, rgba(240, 139, 62, 0.95) 100%);
-}
-
-.btnAccept {
-  padding: 5px 10px;
-  background: rgba(34, 197, 94, 0.2);
-  color: #B6F3D0;
-  border: 1px solid rgba(74, 222, 128, 0.5);
-  border-radius: 8px;
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.btnAccept:hover { background: rgba(34, 197, 94, 0.35); }
-
-.btnDecline {
-  padding: 5px 10px;
-  background: rgba(120, 120, 120, 0.4);
-  color: rgba(245, 245, 245, 0.85);
-  border: 1px solid rgba(170, 170, 170, 0.5);
-  border-radius: 8px;
-  font-size: 12px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.btnDecline:hover { background: rgba(140, 140, 140, 0.55); }
-@keyframes overlayIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes dialogIn  { from { opacity: 0; transform: scale(0.94) translateY(6px); }
-                       to   { opacity: 1; transform: scale(1)    translateY(0);    } }
-
-.dialogOverlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(7, 5, 3, 0.78);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  z-index: 100;
-  backdrop-filter: blur(3px);
-  animation: overlayIn 180ms ease both;
-}
-
-.dialog {
-  width: 100%;
-  max-width: 420px;
-  background: linear-gradient(135deg, #17120E 0%, #1E1610 100%);
-  border: 1px solid #2E2014;
-  animation: dialogIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  border-radius: 22px;
-  padding: 18px 18px 18px;
-  display: flex;
-  flex-direction: column;
   gap: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+  padding: 14px;
+  border: none;
 }
-
-.dialogTitle {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  color: #9C8368;
+.friends aside button span { margin-left: auto; font-size: 12px; color: #ab957d }
+.friends button[aria-pressed=true] {
+  background: #21180f;
+  color: #ffdfa8;
+  box-shadow: inset 3px 0 var(--gold);
 }
-
-.dialogInput {
-  width: 100%;
-  background: #20170F;
-  border: 1px solid #4A3523;
-  border-radius: 10px;
-  padding: 6px 10px;
-  color: #F3E7D6;
-  font-size: 12px;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s;
-  min-height: 24px;
-}
-
-.dialogInput:focus { border-color: #F5B449; }
-.dialogInput::placeholder { color: #7A6450; }
-.dialogInput:disabled { opacity: 0.4; }
-
-.dialogStatus {
-  font-size: 14px;
-  color: #CBB79E;
-  line-height: 1.4;
-}
-
-.dialogBtns {
+.friends button[aria-pressed=true] span, .friends button[aria-pressed=true] svg { color: var(--gold) }
+.toolbar, .row, .name {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+}
+.toolbar { justify-content: space-between; margin-bottom: 16px }
+.toolbar h1 { font-size: clamp(17px, 1.7vw, 23px); margin: 0; font-weight: normal }
+.toolbar label { position: relative; width: min(46%, 260px) }
+.toolbar svg { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: #ab957d; pointer-events: none }
+.friends input { width: 100%; background: #15100c; min-height: 40px }
+.toolbar input { padding-left: 40px; font-size: 12px; color-scheme: dark }
+.friends input::placeholder { color: #a38e78 }
+.list { flex: 1; overflow-y: auto; scrollbar-color: #483421 transparent; scrollbar-width: thin }
+.row { padding: 16px 4px; border-bottom: 1px solid #211a13 }
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  position: relative;
+  color: #e5ba76;
+  background: #281e13;
+  border-radius: 5px;
+  font-size: 18px;
+}
+.avatar img { position: absolute; inset: 0; image-rendering: pixelated; width: 100% }
+.details { flex: 1; min-width: 0; padding-left: 4px }
+.name { font-size: 15px }
+.name span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.name small { font-size: 10px; padding: 3px 5px; border-radius: 4px }
+.row time { display: block; color: #aa9076; font-size: 11px; margin-top: 6px }
+.row button { font-size: 12px; padding: 8px 12px; color: #bca78e; border-color: transparent }
+.row button:hover { color: #f0a493; background: #261614 }
+.friends .primary { color: #221506; background: var(--gold); border-color: transparent }
+.friends .primary:hover { color: #221506; background: #ffbd51 }
+.empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  color: #b39c83;
+}
+.empty svg { width: 44px; stroke-width: 1.2; color: #a77a3e }
+.request {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px 10px;
+  margin-bottom: 30px;
+}
+.request label { grid-column: 1 / -1; font-size: clamp(17px, 1.7vw, 23px) }
+.request button { padding-inline: 24px }
+.request [role=status], .friends [role=alert] { grid-column: 1 / -1; color: #e8ad89; line-height: 1.6 }
+.directions { display: flex; gap: clamp(12px, 2vw, 28px) }
+.directions button, .directions button[aria-pressed=true] {
+  display: flex;
   gap: 8px;
-  margin-top: 4px;
+  align-items: center;
+  height: 40px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
+  color: #b7a089;
+  box-shadow: none;
 }
-
-.btnDialogCancel {
-  padding: 5px 10px;
-  background: rgba(120, 120, 120, 0.55);
-  color: rgba(245, 245, 245, 0.9);
-  border: 1px solid rgba(170, 170, 170, 0.6);
-  border-radius: 12px;
-  font-size: 14px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s;
-  min-height: 27px;
-}
-
-.btnDialogCancel:hover { background: rgba(140, 140, 140, 0.7); }
-.btnDialogCancel:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.btnDialogConfirm {
-  padding: 5px 14px;
-  background: linear-gradient(135deg, rgba(245, 180, 73, 0.9) 0%, rgba(224, 118, 43, 0.9) 100%);
-  color: #1A120B;
-  font-weight: 800;
-  border: 1px solid rgba(240, 193, 107, 0.8);
-  border-radius: 12px;
-  font-size: 14px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s;
-  min-height: 27px;
-}
-
-.btnDialogConfirm:hover { background: linear-gradient(135deg, rgba(255, 208, 107, 0.95) 0%, rgba(240, 139, 62, 0.95) 100%); }
-.btnDialogConfirm:disabled { opacity: 0.5; cursor: not-allowed; }
+.directions button[aria-pressed=true] { color: var(--gold); box-shadow: inset 0 -2px var(--gold) }
+.directions span { font-size: 11px }
+.directions + label { min-width: 0; width: min(38%, 220px) }

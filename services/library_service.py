@@ -477,6 +477,7 @@ class LibraryService:
         if data.get("ok") is True and self.paths.manifest_path.exists():
             print(f"[library] remote catalog unchanged (hash {cached_hash or '-'}), using cache", flush=True)
             builds, dlc = self._load_from_manifest(self.paths.manifest_path, self.paths.cache_dir)
+            self._cache_thumbnails(base_url, token, builds)
             return LibraryCatalog(builds=builds, dlc=dlc, base_dir=self.paths.cache_dir)
 
         manifest = data.get("manifest")
@@ -500,7 +501,20 @@ class LibraryService:
 
         self._write_cached_hash(str(data.get("hash") or ""))
         builds, dlc = self._load_from_manifest(self.paths.manifest_path, self.paths.cache_dir)
+        self._cache_thumbnails(base_url, token, builds)
         return LibraryCatalog(builds=builds, dlc=dlc, base_dir=self.paths.cache_dir)
+
+    def _cache_thumbnails(self, base_url: str, token: str, builds: list[dict]) -> None:
+        for entry in builds:
+            path = entry.get("thumbnail")
+            if not isinstance(path, str) or not re.fullmatch(r"thumbnails/[0-9]+_[a-f0-9]{64}\.png", path):
+                continue
+            if (self.paths.cache_dir / path).is_file():
+                continue
+            try:
+                self._download_library_file(base_url, token, path)
+            except (requests.RequestException, OSError):
+                continue
 
     def _download_library_file(self, base_url: str, token: str, rel_path: str) -> None:
         destination = self.paths.cache_dir / rel_path
@@ -548,6 +562,8 @@ class LibraryService:
                     continue
             if "image" not in row and entry.get("image"):
                 row["image"] = entry.get("image")
+            if key == "builds" and entry.get("thumbnail"):
+                row["thumbnail"] = entry["thumbnail"]
             if entry.get("id") and "id" not in row:
                 row["id"] = entry.get("id")
             items.append(row)

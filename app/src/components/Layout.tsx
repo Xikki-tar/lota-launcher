@@ -33,8 +33,14 @@ export interface PlayState {
 }
 
 export interface PageContext {
+  skin_version: number;
+  refresh_skin: () => void;
+  home_scroll: React.RefObject<HTMLDivElement | null>;
+  play_button: React.ReactNode;
+  play_status: React.ReactNode;
   onBack: () => void;
   onLogout: () => void;
+  onDebugModeChange: (enabled: boolean) => void;
 }
 
 interface ErrorAction {
@@ -48,7 +54,7 @@ function describeError(e: unknown): string {
 
 function SkinHead({ port, username }: { port: number | null; username: string }) {
   const [failed, setFailed] = useState(false);
-  const src = port ? backendUrl(port, `/skin/head?size=40&_t=${port}`) : null;
+  const src = port ? backendUrl(port, `/skin/head?size=28&_t=${port}`) : null;
 
   if (!src || failed) {
     return <div className={styles.profileAvatar}>{username[0]?.toUpperCase() ?? "?"}</div>;
@@ -127,42 +133,34 @@ export default function Layout({ onLogout }: LayoutProps) {
   const [username, setUsername] = useState("—");
   const [playState, setPlayState] = useState<PlayState>({ state: "idle" });
   const [playBusy, setPlayBusy] = useState(false);
-  const [debugMode, setDebugMode] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [debugMode, setDebugMode] = useState<boolean | null>(null);
+  const [skin_version, set_skin_version] = useState(0);
   const [errorDetailsOpen, setErrorDetailsOpen] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
   const closeErrorDetails = useCallback(() => setErrorDetailsOpen(false), []);
-  const profileRef = useRef<HTMLDivElement>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const prevPlayStateRef = useRef<string>("idle");
   const pollFailuresRef = useRef(0);
 
   const [pageAnim, setPageAnim] = useState<"enter" | "exit" | "">( "enter");
-  const [sidebarAnim, setSidebarAnim] = useState<"enter" | "exit" | "">("enter");
   const animTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isHome = location.pathname === "/home";
+  const show_header = ["/home", "/library", "/friends", "/account", "/settings"].includes(location.pathname);
+  const home_scroll = useRef<HTMLDivElement>(null);
 
-  // анимация при смене маршрута + перезагрузка дебаг-режима на главной
   useEffect(() => {
     setPageAnim("enter");
     const t = setTimeout(() => setPageAnim(""), PAGE_ENTER_MS);
-    if (location.pathname === "/home") {
-      setSidebarAnim("enter");
-      loadDebugMode();
-    }
     return () => clearTimeout(t);
   }, [location.pathname]);
 
   const navigateAnimated = useCallback((to: string) => {
     if (animTimerRef.current) clearTimeout(animTimerRef.current);
-    const leavingHome = location.pathname === "/home" && to !== "/home";
-    if (leavingHome) setSidebarAnim("exit");
     setPageAnim("exit");
     animTimerRef.current = setTimeout(() => {
       navigate(to);
     }, PAGE_EXIT_MS);
-  }, [location.pathname, navigate]);
+  }, [navigate]);
 
   useEffect(() => {
     loadUsername();
@@ -182,7 +180,7 @@ export default function Layout({ onLogout }: LayoutProps) {
   async function loadDebugMode() {
     try {
       const s = await apiGet<{ debug_mode?: boolean }>(port, "/settings", 0);
-      setDebugMode(!!s?.debug_mode);
+      setDebugMode(current => current ?? (s.debug_mode === true));
     } catch { /* ignore */ }
   }
 
@@ -257,24 +255,7 @@ export default function Layout({ onLogout }: LayoutProps) {
     }
   }
 
-  useEffect(() => {
-    if (!profileMenuOpen) return;
-    function onPointerDown(e: MouseEvent) {
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileMenuOpen(false);
-    }
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setProfileMenuOpen(false);
-    }
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [profileMenuOpen]);
-
   async function handleLogout() {
-    setProfileMenuOpen(false);
     await apiPost(port, "/auth/clear").catch(() => {});
     invalidateCache();
     onLogout();
@@ -282,19 +263,18 @@ export default function Layout({ onLogout }: LayoutProps) {
   }
 
   const nav = [
-    { path: "/account",  label: t("btn_account",  "Аккаунт")   },
+    { path: "/home", label: t("btn_home", "Главная") },
     { path: "/library",  label: t("btn_library",  "Библиотека") },
     { path: "/friends",  label: t("btn_friends",  "Друзья")     },
-    { path: "/settings", label: t("btn_settings", "Настройки")  },
   ];
 
   function getErrorAction(kind?: string | null): ErrorAction | null {
     switch (kind) {
       case "java":
-        return { label: t("play_error_change_java", "Сменить Java"), run: () => navigateAnimated("/settings") };
+        return { label: t("play_error_change_java", "Сменить Java"), run: () => navigateAnimated("/settings?section=java") };
       case "memory":
       case "jvm_args":
-        return { label: t("play_error_open_settings", "Открыть настройки"), run: () => navigateAnimated("/settings") };
+        return { label: t("play_error_open_settings", "Открыть настройки"), run: () => navigateAnimated("/settings?section=game") };
       case "auth":
         return { label: t("play_error_relogin", "Войти заново"), run: handleLogout };
       case "build":
@@ -325,123 +305,118 @@ export default function Layout({ onLogout }: LayoutProps) {
   }, [isError]);
 
   const pageCtx: PageContext = {
+    home_scroll,
+    skin_version,
+    refresh_skin: () => set_skin_version(value => value + 1),
+    play_button: (
+      <button
+        className={`${styles.btnPlay} ${isLaunched ? styles.btnStop : ""}`}
+        onClick={handlePlay}
+        disabled={playBusy || isPreparing}
+      >
+        {!isPreparing && !isLaunched && <svg viewBox="0 0 18 18" width="17" fill="currentColor" aria-hidden="true"><path d="M3 1 16 9 3 17Z" /></svg>}
+        {isPreparing
+          ? t("play_status_preparing", "Подготовка...")
+          : isLaunched
+            ? t("btn_close", "Закрыть")
+            : t("btn_play", "Играть")
+        }
+      </button>
+    ),
+    play_status: (isPreparing || isLaunched || isError) && (
+      <div className={`${styles.playStatus} ${isError ? styles.playError : ""}`}>
+        {isError ? (
+          <div className={styles.playErrorRow}>
+            <span className={styles.playErrorText}>{statusText}</span>
+            <button
+              className={styles.errorHelpBtn}
+              onClick={() => setErrorDetailsOpen(true)}
+              aria-haspopup="dialog"
+              title={t("play_error_details", "Подробности ошибки")}
+              aria-label={t("play_error_details", "Подробности ошибки")}
+            >
+              ?
+            </button>
+          </div>
+        ) : statusText}
+        {errorAction && (
+          <button className={styles.btnErrorAction} onClick={errorAction.run}>
+            {errorAction.label}
+          </button>
+        )}
+        {isPreparing && progress > 0 && <DownloadProgress id={PLAY_PROGRESS_ID} />}
+      </div>
+    ),
     onBack:   () => navigateAnimated("/home"),
     onLogout: handleLogout,
+    onDebugModeChange: setDebugMode,
   };
 
   const pageAnimClass = pageAnim === "enter" ? styles.pageEnter
                       : pageAnim === "exit"  ? styles.pageExit
                       : "";
 
-  const sidebarAnimClass = sidebarAnim === "enter" ? styles.sidebarEnter
-                         : sidebarAnim === "exit"  ? styles.sidebarExit
-                         : "";
-
   return (
-    <div className={styles.appRoot}>
-    <div className={`${styles.layout} ${isHome ? styles.layoutHome : ""}`}>
-      {/* Content area */}
-      <main className={`${styles.main} ${isHome ? styles.mainPanel : styles.mainPage}`}>
-        <div className={`${styles.pageWrap} ${pageAnimClass}`}>
-          <Outlet context={pageCtx} />
-        </div>
-      </main>
-
-      {isHome && (
-        <aside className={`${styles.sidebar} ${sidebarAnimClass}`}
-          onAnimationEnd={() => { if (sidebarAnim === "enter") setSidebarAnim(""); }}
-        >
-          <div className={styles.sidebarInner}>
-            <div className={styles.navLabel}>{t("nav_header", "Навигация")}</div>
-
-            <button
-              className={`${styles.btnPlay} ${isLaunched ? styles.btnStop : ""}`}
-              onClick={handlePlay}
-              disabled={playBusy || isPreparing}
-            >
-              {isPreparing
-                ? t("play_status_preparing", "Подготовка...")
-                : isLaunched
-                  ? t("btn_close", "Закрыть")
-                  : t("btn_play", "Играть")
-              }
-            </button>
-
-            {(isPreparing || isLaunched || isError) && (
-              <div className={`${styles.playStatus} ${isError ? styles.playError : ""}`}>
-                {isError ? (
-                  <div className={styles.playErrorRow}>
-                    <span className={styles.playErrorText}>{statusText}</span>
-                    <button
-                      className={styles.errorHelpBtn}
-                      onClick={() => setErrorDetailsOpen(true)}
-                      aria-haspopup="dialog"
-                      title={t("play_error_details", "Подробности ошибки")}
-                      aria-label={t("play_error_details", "Подробности ошибки")}
-                    >
-                      ?
-                    </button>
-                  </div>
-                ) : statusText}
-                {errorAction && (
-                  <button className={styles.btnErrorAction} onClick={errorAction.run}>
-                    {errorAction.label}
-                  </button>
-                )}
-                {isPreparing && progress > 0 && <DownloadProgress id={PLAY_PROGRESS_ID} />}
-              </div>
-            )}
-
+    <div className={styles.appRoot} data-home={show_header || undefined}>
+      <main className={styles.main}>
+        {show_header && (
+          <header className={styles.header}>
+            <strong>Lota Launcher</strong>
             <nav className={styles.nav}>
               {nav.map(item => (
                 <button
                   key={item.path}
-                  className={`${styles.navBtn} ${location.pathname === item.path ? styles.navBtnActive : ""}`}
-                  onClick={() => navigateAnimated(item.path)}
+                  aria-current={item.path === location.pathname ? "page" : undefined}
+                  onClick={() => item.path === location.pathname
+                    ? home_scroll.current?.scrollTo({ top: 0 })
+                    : navigateAnimated(item.path)}
                 >
                   {item.label}
                 </button>
               ))}
             </nav>
-
-            <div className={styles.spacer} />
-
-            <div className={styles.profileWrap} ref={profileRef}>
-              {profileMenuOpen && (
-                <div className={styles.profileMenu}>
-                  <button className={`${styles.profileMenuItem} ${styles.profileMenuDanger}`} onClick={handleLogout}>
-                    {t("profile_logout", "Выйти из аккаунта")}
-                  </button>
-                  <button className={styles.profileMenuItem} onClick={() => setProfileMenuOpen(false)}>
-                    {t("profile_add_account", "Добавить аккаунт")}
-                  </button>
-                </div>
-              )}
-              <div
-                className={`${styles.profileCard} ${profileMenuOpen ? styles.profileCardActive : ""}`}
-                onClick={() => setProfileMenuOpen(open => !open)}
-              >
-                <SkinHead port={port} username={username} />
-                <div className={styles.profileName}>{username}</div>
-              </div>
-            </div>
-
-            <button className={styles.btnExit} onClick={() => win.close()}>
-              {t("btn_exit", "Выход")}
+            <button
+              className={styles.profileCard}
+              aria-current={location.pathname === "/account" ? "page" : undefined}
+              onClick={() => location.pathname === "/account"
+                ? home_scroll.current?.scrollTo({ top: 0 })
+                : navigateAnimated("/account")}
+              title={username}
+            >
+              <SkinHead key={skin_version} port={port} username={username} />
+              <span className={styles.profileName}>{username}</span>
             </button>
-          </div>
-        </aside>
+            <button
+              className={styles.settings}
+              title={t("btn_settings", "Настройки")}
+              aria-label={t("btn_settings", "Настройки")}
+              aria-current={location.pathname === "/settings" ? "page" : undefined}
+              onClick={() => location.pathname === "/settings"
+                ? home_scroll.current?.scrollTo({ top: 0 })
+                : navigateAnimated("/settings")}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 5h3m4 0h11M3 12h11m4 0h3M3 19h5m4 0h9" />
+                <circle cx="8" cy="5" r="2" />
+                <circle cx="16" cy="12" r="2" />
+                <circle cx="10" cy="19" r="2" />
+              </svg>
+            </button>
+          </header>
+        )}
+        <div className={`${styles.pageWrap} ${pageAnimClass}`}>
+          <Outlet context={pageCtx} />
+        </div>
+      </main>
+      {debugMode && <DebugConsole port={port} />}
+      {errorDetailsOpen && isError && (
+        <ErrorDetailsDialog
+          message={statusText}
+          details={shown.error_details ?? ""}
+          logPath={shown.log_path}
+          onClose={closeErrorDetails}
+        />
       )}
-    </div>
-    {debugMode && <DebugConsole port={port} />}
-    {errorDetailsOpen && isError && (
-      <ErrorDetailsDialog
-        message={statusText}
-        details={shown.error_details ?? ""}
-        logPath={shown.log_path}
-        onClose={closeErrorDetails}
-      />
-    )}
     </div>
   );
 }

@@ -84,6 +84,7 @@ def _apply_default_client_settings(data: dict) -> dict:
     normalized.setdefault("mem_max_mb", _default_mem_max_mb())
     normalized.setdefault("auto_java_version", True)
     normalized.setdefault("disable_openal", False)
+    normalized.setdefault("debug_mode", False)
     return normalized
 
 
@@ -333,7 +334,7 @@ def load_settings():
     if not parser.has_section("client"):
         return _apply_default_client_settings({})
     data = {k: v for k, v in parser.items("client")}
-    for key in ("auto_java_version", "disable_openal"):
+    for key in ("auto_java_version", "disable_openal", "debug_mode"):
         if key in data:
             data[key] = _to_bool(data[key], default=False)
     for key in ("mem_min_mb", "mem_max_mb"):

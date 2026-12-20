@@ -17,12 +17,14 @@ interface Build {
   version?: string;
   description?: string | Localized;
   image?: string;
+  thumbnail?: string;
   is_instance?: boolean;
   _source_build_id?: number;
   _installed: boolean;
   _up_to_date: boolean;
   _build_key: string;
   _server?: boolean;
+  _loader?: string;
 }
 
 interface TaskStatus { progress?: number; state?: string; error?: string | null; file?: string | null; speed?: number; }
@@ -204,6 +206,16 @@ function InstanceOverlay({ mode, instance, builds, port, onClose, onSaved }: Ove
   );
 }
 
+function use_build_image(build: Build, port: number | null, compact = false) {
+  const [failed, set_failed] = useState<string[]>([]);
+  const path = [compact && build.thumbnail, build.image].find(value => value && !failed.includes(value));
+  if (!path || !port) return { src: "/sunset.png" };
+  return {
+    src: backendUrl(port, `/library/image?path=${encodeURIComponent(path)}`),
+    onError: () => set_failed(previous => [...previous, path]),
+  };
+}
+
 function BuildListItem({ build, isActive, isSelected, isDeleting, onClick }: {
   build: Build;
   isActive: boolean;
@@ -211,20 +223,44 @@ function BuildListItem({ build, isActive, isSelected, isDeleting, onClick }: {
   isDeleting: boolean;
   onClick: () => void;
 }) {
+  const { t } = useI18n();
   const dlPct = useProgress(build._build_key);
+  const title = build.name || `#${build.id}`;
+  const name = build._server ? title.replace(/\s+server$/i, "") : title;
+  const image = use_build_image(build, useBackend(), true);
   return (
     <button
-      className={`${styles.buildItem} ${isActive ? styles.buildItemActive : ""} ${isSelected ? styles.buildItemSelected : ""}`}
+      className={styles.buildItem}
+      aria-pressed={isActive}
+      title={title}
       onClick={onClick}
     >
-      <div className={styles.buildItemName}>{build.name || `Сборка #${build.id}`}</div>
-      {build.version && <div className={styles.buildItemMeta}>{build.version}</div>}
-      {dlPct !== undefined && (
-        <div className={styles.buildItemBar}>
-          <div className={styles.buildItemFill} style={{ width: `${dlPct}%` }} />
-        </div>
+      <img className={styles.thumbnail} {...image} loading="lazy" alt="" />
+      <span className={styles.buildText}>
+        <span className={styles.buildItemName}>{name}</span>
+        <span className={styles.buildItemMeta}>
+          {build.version && <span>v{String(build.version).replace(/^v/i, "")}</span>}
+          {build._server ? (
+            <span className={styles.server}>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1 2h14v5H1zM1 9h14v5H1zM4 4.5h2M4 11.5h2" />
+              </svg>
+              {t("library_badge_server", "Серверная")}
+            </span>
+          ) : build._loader && <span>{build._loader}</span>}
+        </span>
+        {dlPct !== undefined && (
+          <span className={styles.buildItemBar}>
+            <span className={styles.buildItemFill} style={{ width: `${dlPct}%` }} />
+          </span>
+        )}
+        {isDeleting && <span className={styles.buildItemMeta}>…</span>}
+      </span>
+      {isSelected && (
+        <svg className={styles.selected} viewBox="0 0 18 18" role="img" aria-label={t("library_btn_selected", "Выбрана")}>
+          <path d="m2 9 5 5 9-10" />
+        </svg>
       )}
-      {isDeleting && <div className={styles.buildItemMeta}>Удаление...</div>}
     </button>
   );
 }
@@ -232,28 +268,27 @@ function BuildListItem({ build, isActive, isSelected, isDeleting, onClick }: {
 function InfoCard({ build, port }: { build: Build; port: number | null }) {
   const { language } = useI18n();
   const description = loc(build.description, langCode(language));
-  const imgSrc = build.image && port
-    ? backendUrl(port, `/library/image?path=${encodeURIComponent(build.image)}`)
-    : null;
+  const image = use_build_image(build, port);
 
   return (
-    <div className={styles.infoCard}>
-      <div className={styles.infoTitle}>{build.name || `Сборка #${build.id}`}</div>
-      {build.version && <div className={styles.infoMeta}>{build.version}</div>}
-      {description && <div className={styles.infoBody}>{description}</div>}
-      {imgSrc && (
-        <div className={styles.infoImageWrap}>
-          <img src={imgSrc} alt="" className={styles.infoImage} />
+    <>
+      <div className={styles.cover}>
+        <img className={styles.backdrop} src={image.src} alt="" />
+        <img className={styles.art} {...image} alt="" />
+        <div className={styles.title}>
+          <h1>{build.name || `#${build.id}`}</h1>
+          {build.version && <span>v{String(build.version).replace(/^v/i, "")}</span>}
         </div>
-      )}
-    </div>
+      </div>
+      {description && <p className={styles.description}>{description}</p>}
+    </>
   );
 }
 
 export default function Library() {
   const port = useBackend();
   const { t } = useI18n();
-  const { onBack } = useOutletContext<PageContext>();
+  const { home_scroll } = useOutletContext<PageContext>();
   const [builds, setBuilds] = useState<Build[]>([]);
   const [selectedKey, setSelectedKey] = useState("");
   const [activeBuild, setActiveBuild] = useState<Build | null>(null); // что показываем в инфопанели, не то что выбрано для запуска
@@ -271,8 +306,10 @@ export default function Library() {
     setBuilds(list);
     setSelectedKey(data.selected_build ?? "");
     setActiveBuild(prev => {
-      if (!prev) return null;
-      return list.find(b => b._build_key === prev._build_key) ?? null;
+      return list.find(b => b._build_key === prev?._build_key)
+        ?? list.find(b => b._build_key === data.selected_build)
+        ?? list.find(b => !b.is_instance && !b._server)
+        ?? list[0] ?? null;
     });
   }
 
@@ -352,135 +389,115 @@ export default function Library() {
   const catalogBuilds = builds.filter(b => !b.is_instance);
 
   return (
-    <div className="innerLayout">
+    <div className={styles.library}>
+      <aside className={styles.sidebar}>
+        <div className={styles.catalog} ref={home_scroll}>
+          <div className={styles.sidebarSection}>{t("library_tab_builds", "Доступные сборки")}</div>
+          <div className={styles.buildList}>
+            {!loading && catalogBuilds.length === 0 && (
+              <div className={styles.empty}>{t("library_instance_error_build", "Нет доступных сборок")}</div>
+            )}
+            {catalogBuilds.map(build => (
+              <BuildListItem
+                key={build._build_key}
+                build={build}
+                isActive={activeBuild?._build_key === build._build_key}
+                isSelected={selectedKey === build._build_key}
+                isDeleting={!!deleting[build._build_key]}
+                onClick={() => handleSelect(build)}
+              />
+            ))}
+          </div>
 
-      {/* ── Left panel — info ── */}
-      <div className="innerPanel">
-        <div className={styles.infoContent}>
-          <div className={styles.pageTitle}>{t("btn_library", "Библиотека")}</div>
-          <div className={styles.sectionLabel}>{t("library_info_section", "Информация")}</div>
-
-          {loading ? (
-            <div className={styles.loading}><LoadingDots label="Загрузка" /></div>
-          ) : !activeBuild ? (
-            <div className={styles.infoEmpty}>
-              <div className={styles.infoEmptyTitle}>{t("library_info_empty_title", "Выберите элемент")}</div>
-              <div className={styles.infoEmptyBody}>
-                {t("library_info_empty_body", "Нажмите на экземпляр, чтобы его изменить или выбрать.\nЧтобы добавить сборку, нажмите «Добавить экземпляр».")}
-              </div>
-            </div>
-          ) : (
-            <>
-              <InfoCard build={activeBuild} port={port} />
-
-              <div className={styles.infoBadges}>
-                {activeBuild._installed
-                  ? <span className={`${styles.badge} ${activeBuild._up_to_date ? styles.badgeOk : styles.badgeWarn}`}>
-                      {activeBuild._up_to_date ? "Актуальная" : "Устарела"}
-                    </span>
-                  : <span className={styles.badge}>Не установлена</span>
-                }
-                {activeBuild._server && (
-                  <span className={styles.badge}>{t("library_badge_server", "Серверная")}</span>
-                )}
-                {selectedKey === activeBuild._build_key && (
-                  <span className={`${styles.badge} ${styles.badgeSelected}`}>{t("library_btn_selected", "Выбрана")}</span>
-                )}
-              </div>
-
-              {isDl && <DownloadProgress id={activeBuild._build_key} />}
-
-              <div className={styles.infoActions}>
-                {(!activeBuild._installed || !activeBuild._up_to_date) && (
-                  <button
-                    className={styles.btnAccent}
-                    onClick={() => handleDownload(activeBuild._build_key)}
-                    disabled={isDl}
-                  >
-                    {isDl ? t("library_btn_downloading", "Скачивается...") : activeBuild._installed ? "Обновить" : t("library_btn_download", "Скачать")}
-                  </button>
-                )}
-
-                {activeBuild.is_instance && activeBuild._installed && (
-                  <button
-                    className={styles.btnPrimary}
-                    onClick={() => setOverlay({ mode: "edit", instance: activeBuild })}
-                  >
-                    {t("library_btn_edit_instance", "Изменить")}
-                  </button>
-                )}
-
-                {activeBuild._installed && (
-                  <button className={styles.btnGhost} onClick={() => handleOpenFolder(activeBuild)}>
-                    {t("library_btn_open_folder", "Открыть папку")}
-                  </button>
-                )}
-
-                {activeBuild._installed && (
-                  <button
-                    className={styles.btnGhost}
-                    onClick={() => handleDelete(activeBuild._build_key)}
-                    disabled={isDel}
-                  >
-                    {isDel ? "..." : t("library_instance_delete", "Удалить")}
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-
-          <div style={{ flex: 1 }} />
+          <div className={styles.sidebarSection}>{t("library_tab_instances", "Мои экземпляры")}</div>
+          <div className={styles.buildList}>
+            {!loading && userInstances.length === 0 && (
+              <div className={styles.empty}>{t("library_instances_empty", "Экземпляров пока нет.")}</div>
+            )}
+            {userInstances.map(build => (
+              <BuildListItem
+                key={build._build_key}
+                build={build}
+                isActive={activeBuild?._build_key === build._build_key}
+                isSelected={selectedKey === build._build_key}
+                isDeleting={!!deleting[build._build_key]}
+                onClick={() => handleSelect(build)}
+              />
+            ))}
+          </div>
         </div>
-      </div>
-
-      {/* ── Right sidebar — builds list ── */}
-      <div className="innerSidebar">
-        <div className={styles.sidebarSection}>{t("library_tab_builds", "Доступные сборки")}</div>
-        <div className={styles.buildList}>
-          {!loading && catalogBuilds.length === 0 && (
-            <div className={styles.empty}>Список пуст.</div>
-          )}
-          {catalogBuilds.map(build => (
-            <BuildListItem
-              key={build._build_key}
-              build={build}
-              isActive={activeBuild?._build_key === build._build_key}
-              isSelected={selectedKey === build._build_key}
-              isDeleting={!!deleting[build._build_key]}
-              onClick={() => handleSelect(build)}
-            />
-          ))}
-        </div>
-
-        <div className={styles.sidebarSection}>{t("library_tab_instances", "Мои экземпляры")}</div>
-        <div className={`${styles.buildList} ${styles.buildListCompact}`}>
-          {!loading && userInstances.length === 0 && (
-            <div className={styles.empty}>{t("library_instances_empty", "Экземпляров пока нет.")}</div>
-          )}
-          {userInstances.map(build => (
-            <BuildListItem
-              key={build._build_key}
-              build={build}
-              isActive={activeBuild?._build_key === build._build_key}
-              isSelected={selectedKey === build._build_key}
-              isDeleting={!!deleting[build._build_key]}
-              onClick={() => handleSelect(build)}
-            />
-          ))}
-        </div>
-
-        <div className={styles.sidebarSpacer} />
-
         <button
           className={styles.btnAddInstance}
           onClick={() => setOverlay({ mode: "create" })}
         >
-          {t("library_btn_add_instance", "Добавить экземпляр")}
+          <span aria-hidden="true">+</span> {t("library_btn_add_instance", "Добавить экземпляр")}
         </button>
-        <button className={styles.btnBack} onClick={onBack}>{t("btn_back", "Назад")}</button>
-      </div>
+      </aside>
+      <section className={styles.details} key={activeBuild?._build_key}>
+        {loading ? (
+          <div className={styles.loading}><LoadingDots label="Загрузка" /></div>
+        ) : !activeBuild ? (
+          <div className={styles.infoEmpty}>
+            <div className={styles.infoEmptyTitle}>{t("library_info_empty_title", "Выберите элемент")}</div>
+            <div className={styles.infoEmptyBody}>
+              {t("library_info_empty_body", "Нажмите на экземпляр, чтобы его изменить или выбрать.\nЧтобы добавить сборку, нажмите «Добавить экземпляр».")}
+            </div>
+          </div>
+        ) : (
+          <>
+            <InfoCard build={activeBuild} port={port} />
 
-      {/* ── Instance overlay ── */}
+            <div className={styles.infoActions}>
+              <div className={styles.infoBadges}>
+                {activeBuild._installed
+                  ? <span className={`${styles.badge} ${activeBuild._up_to_date ? styles.badgeOk : styles.badgeWarn}`}>
+                      {activeBuild._up_to_date ? t("library_current", "Актуальная") : t("library_outdated", "Устарела")}
+                    </span>
+                  : <span className={styles.badge}>{t("library_missing", "Не установлена")}</span>
+                }
+                {activeBuild._server && (
+                  <span className={styles.badge}>{t("library_badge_server", "Серверная")}</span>
+                )}
+              </div>
+              {(!activeBuild._installed || !activeBuild._up_to_date) && (
+                <button
+                  className={styles.btnAccent}
+                  onClick={() => handleDownload(activeBuild._build_key)}
+                  disabled={isDel || isDl}
+                >
+                  {isDl ? t("library_btn_downloading", "Скачивается...") : activeBuild._installed ? t("update_btn_install", "Обновить") : t("library_btn_download", "Скачать")}
+                </button>
+              )}
+
+              {activeBuild.is_instance && activeBuild._installed && (
+                <button
+                  className={styles.btnPrimary}
+                  onClick={() => setOverlay({ mode: "edit", instance: activeBuild })}
+                >
+                  {t("library_btn_edit_instance", "Изменить")}
+                </button>
+              )}
+
+              {activeBuild._installed && (
+                <button className={styles.btnGhost} onClick={() => handleOpenFolder(activeBuild)}>
+                  {t("library_btn_open_folder", "Открыть папку")}
+                </button>
+              )}
+
+              {activeBuild._installed && (
+                <button
+                  className={styles.btnSecondary}
+                  onClick={() => handleDelete(activeBuild._build_key)}
+                  disabled={isDel || isDl}
+                >
+                  {isDel ? "..." : t("library_instance_delete", "Удалить")}
+                </button>
+              )}
+            </div>
+            {isDl && <DownloadProgress id={activeBuild._build_key} />}
+          </>
+        )}
+      </section>
       {overlay && (
         <InstanceOverlay
           mode={overlay.mode}

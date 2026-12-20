@@ -984,8 +984,57 @@ def register_link_clear():
 
 # ── Library ───────────────────────────────────────────────────────────────────
 
+@app.get("/library/active")
+def active_build():
+    from minecraft.mc_client import FORGE_VERSION, MC_VERSION, loader_spec
+    from services.play_service import PlayService, _build_dir_has_payload
+
+    lib = _lib()
+    service = PlayService()
+    selected = str(load_settings().get("selected_build") or "").strip()
+    token = str((load_auth_data() or {}).get("token") or "")
+    builds = lib.load_catalog(token, prefer_remote=request.args.get("fresh") == "1").builds
+    item, key = lib.resolve_selected(builds, selected)
+    automatic = False
+    if item is None:
+        directory = lib.paths.builds_dir / key
+        if key and directory.parent == lib.paths.builds_dir and key != ".." and _build_dir_has_payload(directory):
+            item = {"name": key}
+            source = lib.load_build_meta(directory)
+        else:
+            automatic = True
+            candidates = (b for b in builds if not b.get("is_instance") and not lib.is_server_build(b))
+            item = max(candidates, key=service._build_latest_sort_key, default=None)
+            if not item:
+                return jsonify({"automatic": True})
+            source = item
+    else:
+        source = service._source_item_for_selected(builds, item) or lib.load_build_meta(item)
+
+    result = {
+        "name": item.get("name") or lib.build_key(item),
+        "version": source.get("version"),
+        "automatic": automatic,
+    }
+    try:
+        loader, version = loader_spec(source.get("tags"))
+    except RuntimeError:
+        return jsonify(result)
+    if loader == "neoforge":
+        result["loader"] = "NeoForge"
+        major, minor = version.split(".")[:2]
+        result["minecraft"] = f"1.{int(major)}.{int(minor)}" if int(minor) else f"1.{int(major)}"
+    else:
+        result["loader"] = "Forge"
+        if version == FORGE_VERSION:
+            result["minecraft"] = MC_VERSION
+    return jsonify(result)
+
+
 @app.get("/library/catalog")
 def library_catalog():
+    from minecraft.mc_client import loader_spec
+
     fresh = request.args.get("fresh") == "1"
     auth = load_auth_data() or {}
     token = str(auth.get("token") or "")
@@ -1000,6 +1049,7 @@ def library_catalog():
             bid = 0
         return (0 if is_inst else 1, bid)
     sorted_builds = sorted(catalog.builds, key=_sort_key)
+    sources = {b["id"]: b for b in sorted_builds if not b.get("is_instance") and b.get("id") is not None}
     builds = []
     for item in sorted_builds:
         b = dict(item)
@@ -1007,6 +1057,15 @@ def library_catalog():
         b["_up_to_date"] = lib.is_build_up_to_date(item) if b["_installed"] else False
         b["_build_key"] = lib.build_key(item)
         b["_server"] = lib.is_server_build(item)
+        source = sources.get(item.get("_source_build_id")) if item.get("is_instance") else item
+        if item.get("is_instance") and source and source.get("thumbnail") and item.get("image") == source.get("image"):
+            b["thumbnail"] = source["thumbnail"]
+        if source and not b["_server"]:
+            try:
+                loader, _ = loader_spec(source.get("tags"))
+                b["_loader"] = "NeoForge" if loader == "neoforge" else "Forge"
+            except RuntimeError:
+                b["_loader"] = None
         builds.append(b)
     settings = load_settings()
     selected = str(settings.get("selected_build") or "")
@@ -1900,6 +1959,24 @@ def _ensure_skin_cached() -> None:
     print(f"[skin] sync result: {_short(result)}", flush=True)
 
 
+def render_head(skin, size: int, *, padding: int | None = None):
+    from PIL import Image as PilImage
+    face = skin.crop((8, 8, 16, 16))
+    overlay = skin.crop((40, 8, 48, 16))
+    legacy_fill = skin.height == 32 and skin.crop((32, 0, 64, 16)).getchannel("A").getextrema()[0] == 255
+    if legacy_fill or not overlay.getchannel("A").getbbox():
+        return face.resize((size, size), PilImage.Resampling.NEAREST)
+
+    inset = round(size / 18) if padding is None else padding
+    if padding is not None:
+        size += 2 * padding
+    inner = size - 2 * inset
+    head = PilImage.new("RGBA", (size, size))
+    head.alpha_composite(face.resize((inner, inner), PilImage.Resampling.NEAREST), (inset, inset))
+    head.alpha_composite(overlay.resize((size, size), PilImage.Resampling.NEAREST))
+    return head
+
+
 @app.get("/skin/head")
 def skin_head():
     from PIL import Image as PilImage
@@ -1912,11 +1989,7 @@ def skin_head():
         skin = PilImage.open(skin_path).convert("RGBA")
         if skin.width < 16 or skin.height < 16:
             raise ValueError("skin too small")
-        head = skin.crop((8, 8, 16, 16)).resize((size, size), PilImage.NEAREST)
-        if skin.height >= 64:
-            hat = skin.crop((40, 8, 48, 16)).resize((size, size), PilImage.NEAREST)
-            if hat.getbbox():
-                head.paste(hat, (0, 0), hat)
+        head = render_head(skin, size)
     except Exception as exc:
         if not isinstance(exc, FileNotFoundError):
             print(f"[skin] head render failed, using placeholder: {type(exc).__name__}: {exc}", flush=True)
@@ -1927,6 +2000,49 @@ def skin_head():
     buf.seek(0)
     return Response(buf.getvalue(), content_type="image/png",
                     headers={"Cache-Control": "no-store"})
+
+
+@app.post("/friends/profiles")
+def friend_profiles():
+    body = request.get_json(silent=True)
+    names = body.get("players") if isinstance(body, dict) else None
+    if not isinstance(names, list) or not 1 <= len(names) <= 50 or not all(
+        isinstance(name, str) and name.strip() for name in names
+    ):
+        return jsonify({"heads": {}}), 400
+    auth = load_auth_data() or {}
+    data, status = _proxy_post("/api/skins/profiles/check", {
+        "token": auth.get("token"), "players": names,
+    })
+    if status != 200 or not isinstance(data.get("players"), dict):
+        return jsonify({"heads": {}}), 502
+    heads = {}
+    for name in names:
+        profile = data["players"].get(name)
+        skin_hash = profile.get("skin_hash") if isinstance(profile, dict) else None
+        if isinstance(skin_hash, str) and re.fullmatch("[0-9a-f]{64}", skin_hash):
+            heads[name] = skin_hash
+    return jsonify({"heads": heads})
+
+
+@app.get("/friends/head/<skin_hash>")
+def friend_head(skin_hash):
+    from PIL import Image as PilImage
+    if not re.fullmatch("[0-9a-f]{64}", skin_hash):
+        return Response(status=404)
+    try:
+        response = http.get(f"{get_api_base()}/api/skins/file/{skin_hash}", timeout=8)
+        response.raise_for_status()
+        with PilImage.open(io.BytesIO(response.content), formats=["PNG"]) as skin:
+            if skin.size not in ((64, 32), (64, 64)):
+                return Response(status=404)
+            head = render_head(skin.convert("RGBA"), 40)
+        buf = io.BytesIO()
+        head.save(buf, "PNG")
+    except (http.RequestException, OSError, ValueError, RuntimeError, PilImage.DecompressionBombError):
+        return Response(status=404)
+    return Response(buf.getvalue(), content_type="image/png",
+                    headers={"Cache-Control": "private, max-age=86400, immutable"})
 
 
 @app.get("/friends")
@@ -1974,7 +2090,46 @@ def friends_remove():
 
 @app.get("/account")
 def account_info():
-    return jsonify(load_auth_data())
+    auth = load_auth_data() or {}
+    token = str(auth.get("token") or "").strip()
+    if not token:
+        return jsonify({"error": "no_token"}), 401
+    data, status = _proxy_post("/api/check-token", {"token": token})
+    if not isinstance(data, dict):
+        data = {}
+    if status == 401 or data.get("error") in ("no_token", "invalid_token", "expired_token"):
+        return jsonify({"error": "invalid_token"}), 401
+    fields = ("username", "status", "sub_level", "player_uuid")
+    if status != 200 or data.get("ok") is not True or not data.get("username"):
+        return jsonify({**{key: auth.get(key) for key in fields}, "error": "unavailable"}), 503
+    profile = {key: data.get(key) for key in fields}
+    for key in ("telegram_linked", "discord_linked"):
+        if isinstance(data.get(key), bool):
+            profile[key] = data[key]
+    return jsonify(profile)
+
+
+@app.get("/skin/texture")
+def skin_texture():
+    from PIL import Image as PilImage
+    _ensure_skin_cached()
+    try:
+        with PilImage.open(get_data_dir() / "skin.png", formats=["PNG"]) as source:
+            if source.size not in ((64, 32), (64, 64)):
+                return Response(status=422)
+            skin = source.convert("RGBA")
+    except (OSError, ValueError, PilImage.DecompressionBombError):
+        return Response(status=404)
+    model = load_skin_model() if skin.height == 64 else "classic"
+    if skin.height == 32 and skin.crop((32, 0, 64, 16)).getchannel("A").getextrema()[0] == 255:
+        skin.paste((0, 0, 0, 0), (32, 0, 64, 16))
+    buf = io.BytesIO()
+    skin.save(buf, "PNG")
+    return Response(buf.getvalue(), content_type="image/png", headers={
+        "Cache-Control": "no-store",
+        "Access-Control-Expose-Headers": "X-Skin-Model",
+        "X-Skin-Model": "slim" if model == "slim" else "classic",
+    })
 
 
 @app.get("/skin/model")
@@ -2004,21 +2159,19 @@ def skin_model():
         def mirror(img):
             return img.transpose(PilImage.FLIP_LEFT_RIGHT) if img else None
 
-        head   = crop(8,  8,  8,     8)
         body   = crop(20, 20, 8,     12)
         r_arm  = crop(44, 20, arm_w, 12)
         r_leg  = crop(4,  20, 4,     12)
-        if not all([head, body, r_arm, r_leg]):
+        if not all([body, r_arm, r_leg]):
             raise ValueError("missing parts")
 
-        l_arm = mirror(r_arm)
-        l_leg = mirror(r_leg)
-        head_ov  = crop(40, 8,  8,     8)  if has_overlay else None
+        l_arm = crop(36, 52, arm_w, 12) if has_overlay else mirror(r_arm)
+        l_leg = crop(20, 52, 4, 12) if has_overlay else mirror(r_leg)
         body_ov  = crop(20, 36, 8,     12) if has_overlay else None
         r_arm_ov = crop(44, 36, arm_w, 12) if has_overlay else None
         r_leg_ov = crop(4,  36, 4,     12) if has_overlay else None
-        l_arm_ov = mirror(r_arm_ov) if r_arm_ov else None
-        l_leg_ov = mirror(r_leg_ov) if r_leg_ov else None
+        l_arm_ov = crop(52, 52, arm_w, 12) if has_overlay else None
+        l_leg_ov = crop(4, 52, 4, 12) if has_overlay else None
 
         margin = 16
         avail_h = max(1, height - 2 * margin)
@@ -2046,17 +2199,12 @@ def skin_model():
             canvas.paste(img.resize((w, h), PilImage.NEAREST), (x, y), img.resize((w, h), PilImage.NEAREST))
 
         head_x = aws + (bws - hs) // 2
-        paste(head,  head_x, 0,         hs,  hs)
         paste(body,  aws,    hs,         bws, bhs)
         paste(r_arm, 0,      hs,         aws, bhs)
         paste(l_arm, aws+bws, hs,        aws, bhs)
         paste(r_leg, aws,    hs + bhs,   ls,  lhs)
         paste(l_leg, aws+ls, hs + bhs,   ls,  lhs)
 
-        if head_ov:
-            pad = max(0, scale // 5)
-            ov = head_ov.resize((hs + 2*pad, hs + 2*pad), PilImage.NEAREST)
-            canvas.paste(ov, (head_x - pad, -pad), ov)
         if body_ov:  paste(body_ov,  aws,    hs,       bws, bhs)
         if r_arm_ov: paste(r_arm_ov, 0,      hs,       aws, bhs)
         if l_arm_ov: paste(l_arm_ov, aws+bws, hs,      aws, bhs)
@@ -2064,7 +2212,13 @@ def skin_model():
         if l_leg_ov: paste(l_leg_ov, aws+ls, hs + bhs, ls,  lhs)
 
         final = PilImage.new("RGBA", (width, height), (0, 0, 0, 0))
-        final.paste(canvas, ((width - total_w) // 2, (height - total_h) // 2), canvas)
+        offset_x = (width - total_w) // 2
+        offset_y = (height - total_h) // 2
+        final.paste(canvas, (offset_x, offset_y), canvas)
+        pad = min(scale // 2, max(0, offset_y))
+        avatar = render_head(skin, hs, padding=pad)
+        pad = (avatar.width - hs) // 2
+        final.alpha_composite(avatar, (offset_x + head_x - pad, offset_y - pad))
 
     except Exception as exc:
         if not isinstance(exc, FileNotFoundError):

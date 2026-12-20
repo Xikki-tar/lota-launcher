@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
-import { useBackend, apiGet, apiPost } from "../lib/BackendContext";
+import { useBackend, apiGet, apiPost, backendUrl } from "../lib/BackendContext";
 import { useI18n } from "../lib/I18nContext";
 import type { PageContext } from "../components/Layout";
 import LoadingDots from "../components/LoadingDots";
@@ -60,83 +60,51 @@ interface FriendsResponse {
   outgoing?: FriendEntry[];
 }
 
-type Tab = "friends" | "requests";
+type Tab = keyof FriendsResponse;
 
 function extractUser(entry: FriendEntry): FriendUser {
-  if (entry.user && (entry.user.id || entry.user.username)) return entry.user;
-  return {
-    id: entry.id, username: entry.username,
-    online: entry.online, status: entry.status,
-    sub_level: entry.sub_level, joined_at: entry.joined_at,
-  };
+  return entry.user?.id || entry.user?.username ? entry.user : entry;
 }
 
-function RankTag({ level }: { level: number }) {
-  const tag  = RANK_TAGS[level] ?? "—";
-  const grad = RANK_GRADIENTS[level];
-  if (!grad) {
-    return <span className={styles.rankTag} style={{ background: "rgba(255,255,255,0.08)", color: "#9C8368" }}>{tag}</span>;
-  }
-  const [c1, c2] = grad;
-  const isDark = c1 === "#0e2f29";
-  return (
-    <span
-      className={`${styles.rankTag} ${styles.rankTagGrad}`}
-      style={{ "--c1": c1, "--c2": c2, color: isDark ? "#fff" : "#111827" } as React.CSSProperties}
-    >
-      {tag}
-    </span>
-  );
-}
-
-function FriendCard({ entry, actions }: { entry: FriendEntry; actions?: React.ReactNode }) {
-  const u = extractUser(entry);
-  const date = formatDt(entry.created_at ?? u.joined_at ?? "");
-  const level = u.sub_level ?? 0;
-
-  return (
-    <div className={styles.friendCard}>
-      <div className={styles.friendCardHeader}>
-        {level > 0 && <RankTag level={level} />}
-        <span className={styles.friendUsername}>{u.username || "—"}</span>
-      </div>
-      {date && <div className={styles.friendMeta}>{date}</div>}
-      {actions && <div className={styles.friendCardActions}>{actions}</div>}
-    </div>
-  );
-}
-
-function FriendSection({ title, count, empty, children }: {
-  title: string; count: number; empty: string; children?: React.ReactNode;
+function FriendCard({ entry, src, actions }: {
+  entry: FriendEntry; src?: string; actions: React.ReactNode;
 }) {
+  const user = extractUser(entry);
+  const name = user.username || "—";
+  const date = formatDt(entry.created_at ?? user.joined_at);
+  const level = user.sub_level ?? 0;
+  const colors = RANK_GRADIENTS[level];
+  const [loaded, set_loaded] = useState("");
   return (
-    <div className={styles.section}>
-      <div className={styles.sectionHeader}>
-        <span className={styles.sectionTitle}>{title}</span>
-        <span className={styles.countBadge}>{count}</span>
+    <div className={styles.row}>
+      <span className={styles.avatar} aria-hidden="true">
+        {(!src || loaded !== src) && name[0].toUpperCase()}
+        {src && <img key={src} src={src} loading="lazy" alt="" onLoad={() => set_loaded(src)}
+          onError={event => { event.currentTarget.hidden = true; }} />}
+      </span>
+      <div className={styles.details}>
+        <div className={styles.name}>
+          <span>{name}</span>
+          {colors && <small style={{ background: `linear-gradient(120deg, ${colors.join(",")})`,
+            color: [5, 6, 8].includes(level) ? "#fff" : "#101010" }}>{RANK_TAGS[level]}</small>}
+        </div>
+        {date && <time>{date}</time>}
       </div>
-      {count === 0 ? (
-        <div className={styles.empty}>{empty}</div>
-      ) : (
-        <div className={styles.list}>{children}</div>
-      )}
+      {actions}
     </div>
   );
 }
 
-function AddFriendDialog({ port, onClose, onSuccess }: {
-  port: number | null; onClose: () => void; onSuccess: () => void;
+function FriendForm({ port, onSuccess }: {
+  port: number | null; onSuccess: () => void;
 }) {
   const { t } = useI18n();
   const [username, setUsername] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => { inputRef.current?.focus(); }, []);
-
   async function handleSend() {
     const nick = username.trim();
+    if (busy) return;
     if (!nick) { setStatusMsg(t("friends_search_placeholder", "Введите никнейм.")); return; }
     setBusy(true); setStatusMsg(t("friends_action_sending", "Отправляю запрос..."));
     try {
@@ -145,12 +113,13 @@ function AddFriendDialog({ port, onClose, onSuccess }: {
       );
       setBusy(false);
       if (!res || res.status === 0) { setStatusMsg(t("toast_no_connection", "Нет подключения к серверу.")); return; }
-      if (res.ok) { onSuccess(); return; }
+      if (res.ok) { setUsername(""); setStatusMsg(""); onSuccess(); return; }
       const err = String((res.data as Record<string, unknown>)?.error ?? "").toLowerCase();
       const map: Record<string, string> = {
         user_not_found:       t("friends_search_not_found", "Пользователь не найден."),
         already_friends:      t("friends_error_already_friends", "Этот пользователь уже у тебя в друзьях."),
         request_already_sent: t("friends_error_request_sent", "Заявка уже отправлена."),
+        cannot_friend_self:   t("friends_error_self", "Нельзя отправить заявку самому себе."),
         cannot_add_self:      t("friends_error_self", "Нельзя отправить заявку самому себе."),
         self_request:         t("friends_error_self", "Нельзя отправить заявку самому себе."),
       };
@@ -159,175 +128,185 @@ function AddFriendDialog({ port, onClose, onSuccess }: {
   }
 
   return (
-    <div className={styles.dialogOverlay} onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className={styles.dialog}>
-        <div className={styles.dialogTitle}>{t("friends_add_dialog_title", "Добавить в друзья")}</div>
-        <input
-          ref={inputRef}
-          className={styles.dialogInput}
-          placeholder={t("friends_search_placeholder", "Введите никнейм")}
-          value={username}
-          onChange={e => setUsername(e.target.value)}
-          onKeyDown={e => e.key === "Enter" && handleSend()}
-          disabled={busy}
-        />
-        {statusMsg && <div className={styles.dialogStatus}>{statusMsg}</div>}
-        <div className={styles.dialogBtns}>
-          <button className={styles.btnDialogCancel} onClick={onClose} disabled={busy}>{t("friends_add_dialog_cancel", "Отмена")}</button>
-          <button className={styles.btnDialogConfirm} onClick={handleSend} disabled={busy}>{t("friends_add_dialog_confirm", "Отправить")}</button>
-        </div>
-      </div>
-    </div>
+    <form className={styles.request} onSubmit={event => { event.preventDefault(); handleSend(); }}>
+      <label htmlFor="friend_name">{t("friends_nav_add", "Добавить друга")}</label>
+      <input id="friend_name" placeholder={t("friends_search_placeholder", "Введите никнейм")}
+        value={username} onChange={event => { setUsername(event.target.value); setStatusMsg(""); }} disabled={busy} />
+      <button className={styles.primary} disabled={busy || !username.trim()}>
+        {t("friends_add_dialog_confirm", "Отправить")}
+      </button>
+      {statusMsg && <div role="status">{statusMsg}</div>}
+    </form>
   );
 }
+
+const icons = {
+  requests: "M3 5h18v14H3zM3 6l9 7 9-7",
+  friends: "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2",
+  incoming: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
+  outgoing: "M12 15V3m-5 5 5-5 5 5M4 15v5h16v-5",
+};
 
 export default function Friends() {
   const port = useBackend();
   const { t } = useI18n();
-  const { onBack } = useOutletContext<PageContext>();
+  const { home_scroll } = useOutletContext<PageContext>();
   const [data, setData] = useState<FriendsResponse>({});
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>("friends");
-  const [tabAnim, setTabAnim] = useState(false);
-  const [showAdd, setShowAdd] = useState(false);
+  const requests = tab !== "friends";
+  const request_panel = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [query, set_query] = useState("");
+  const [offline, set_offline] = useState(false);
+  const [failed, set_failed] = useState(false);
+  const [heads, set_heads] = useState<Record<string, string>>({});
+  const revision = useRef(0);
+  const entries = data[tab] ?? [];
+  const names = JSON.stringify([...new Set(entries.map(entry => extractUser(entry).username).filter(Boolean))].sort());
 
   useEffect(() => {
+    if (!port) return;
     load();
-    pollRef.current = setInterval(() => { if (!isAppHidden()) load(); }, 7_000);
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+    const timer = setInterval(() => { if (!isAppHidden()) load(); }, 7_000);
+    return () => { clearInterval(timer); revision.current++; };
   }, [port]);
 
+  useEffect(() => {
+    if (!port || names === "[]") return;
+    let cancelled = false;
+    const players: string[] = JSON.parse(names);
+    async function load_heads() {
+      const result = {};
+      try {
+        for (let i = 0; i < players.length && !cancelled; i += 50) {
+          const response = await apiPost<{ heads: Record<string, string> }>(
+            port, "/friends/profiles", { players: players.slice(i, i + 50) }
+          );
+          Object.assign(result, response.heads);
+        }
+        if (!cancelled) set_heads(result);
+      } catch {
+        return;
+      }
+    }
+    load_heads();
+    const timer = setInterval(() => { if (!isAppHidden()) load_heads(); }, 120_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [port, names]);
+
   async function load() {
+    const current = ++revision.current;
     try {
-      const res = await apiGet<unknown>(port, "/friends", 0);
-      // апишка заворачивает в data.result блять
-      const result = (res as any)?.data?.result ?? {};
+      const res = await apiGet<{ ok: boolean; data?: { result?: FriendsResponse } }>(port, "/friends", 0);
+      if (current !== revision.current) return;
+      const result = res.data?.result;
+      if (!res.ok || !result) { set_offline(true); return; }
+      set_offline(false);
       setData({
-        friends:  Array.isArray(result.friends)  ? result.friends  : [],
+        friends: Array.isArray(result.friends) ? result.friends : [],
         incoming: Array.isArray(result.incoming) ? result.incoming : [],
         outgoing: Array.isArray(result.outgoing) ? result.outgoing : [],
       });
-    } catch { /* ignore */ }
-    finally { setLoading(false); }
+    } catch { if (current === revision.current) set_offline(true); }
+    finally { if (current === revision.current) setLoading(false); }
   }
 
   function switchTab(next: Tab) {
-    if (next === tab) return;
-    setTabAnim(true);
-    setTimeout(() => { setTab(next); setTabAnim(false); }, 120);
+    setTab(next);
+    set_query("");
+    set_failed(false);
+    home_scroll.current?.scrollTo({ top: 0 });
   }
 
-  async function doAction(path: string, body: Record<string, unknown>) {
-    if (busy) return;
+  async function doAction(id: number | undefined, action?: "accept" | "decline") {
+    if (!id || busy) return;
     setBusy(true);
-    try { await apiPost(port, path, body); await load(); }
-    catch { /* ignore */ }
+    set_failed(false);
+    try {
+      const res = await apiPost<{ ok: boolean }>(port, action ? "/friends/respond" : "/friends/remove",
+        { friend_user_id: id, action });
+      set_failed(!res.ok);
+      await load();
+    } catch { set_failed(true); }
     finally { setBusy(false); }
   }
 
-  const friends  = data.friends  ?? [];
-  const incoming = data.incoming ?? [];
-  const outgoing = data.outgoing ?? [];
+  const titles = {
+    friends: t("friends_nav_friends", "Друзья"),
+    requests: t("friends_nav_requests", "Заявки"),
+    incoming: t("friends_section_incoming", "Входящие"),
+    outgoing: t("friends_section_outgoing", "Исходящие"),
+  };
+  const empty = {
+    friends: t("friends_empty_friends", "Список друзей пока пуст."),
+    incoming: t("friends_empty_incoming", "Входящих заявок нет."),
+    outgoing: t("friends_empty_outgoing", "Исходящих заявок нет."),
+  };
+  const filter = query.trim().toLowerCase();
+  const visible = entries.filter(entry => !filter || extractUser(entry).username?.toLowerCase().includes(filter));
+  const placeholder = t("friends_filter", "Поиск по нику");
 
   return (
-    <div className="innerLayout">
-
-      <div className="innerPanel innerPanelScroll">
-        <div className={styles.content}>
-          <div className={styles.pageTitle}>{t("friends_title", "Друзья")}</div>
-          <div className={styles.tabTitle}>
-            {tab === "friends" ? t("friends_tab_friends", "Список друзей") : t("friends_tab_requests", "Заявки в друзья")}
-          </div>
-
-          {loading ? (
-            <div className={styles.loading}><LoadingDots label="Загрузка" /></div>
-          ) : (
-            <div className={tabAnim ? styles.tabFade : ""}>
-              {tab === "friends" ? (
-                <FriendSection title={t("friends_section_friends", "Друзья")} count={friends.length} empty={t("friends_empty_friends", "Список друзей пока пуст.")}>
-                  {friends.map((f, i) => {
-                    const u = extractUser(f);
-                    return (
-                      <FriendCard key={i} entry={f} actions={
-                        <button className={styles.btnDecline} disabled={busy}
-                          onClick={() => u.id && doAction("/friends/remove", { friend_user_id: u.id })}>
-                          {t("friends_remove", "Удалить")}
-                        </button>
-                      } />
-                    );
-                  })}
-                </FriendSection>
-              ) : (
-                <div className={styles.requestsSections}>
-                  <FriendSection title={t("friends_section_incoming", "Входящие заявки")} count={incoming.length} empty={t("friends_empty_incoming", "Входящих заявок нет.")}>
-                    {incoming.map((f, i) => {
-                      const u = extractUser(f);
-                      return (
-                        <FriendCard key={i} entry={f} actions={
-                          <>
-                            <button className={styles.btnAccept} disabled={busy}
-                              onClick={() => u.id && doAction("/friends/respond", { friend_user_id: u.id, action: "accept" })}>
-                              {t("friends_accept", "Принять")}
-                            </button>
-                            <button className={styles.btnDecline} disabled={busy}
-                              onClick={() => u.id && doAction("/friends/respond", { friend_user_id: u.id, action: "decline" })}>
-                              {t("friends_decline", "Отклонить")}
-                            </button>
-                          </>
-                        } />
-                      );
-                    })}
-                  </FriendSection>
-
-                  <FriendSection title={t("friends_section_outgoing", "Исходящие заявки")} count={outgoing.length} empty={t("friends_empty_outgoing", "Исходящих заявок нет.")}>
-                    {outgoing.map((f, i) => {
-                      const u = extractUser(f);
-                      return (
-                        <FriendCard key={i} entry={f} actions={
-                          <button className={styles.btnDecline} disabled={busy}
-                            onClick={() => u.id && doAction("/friends/remove", { friend_user_id: u.id })}>
-                            {t("friends_cancel", "Отменить")}
-                          </button>
-                        } />
-                      );
-                    })}
-                  </FriendSection>
-                </div>
-              )}
+    <main className={styles.friends}>
+      <aside>
+        <div className={styles.label}>{t("friends_sidebar_title", "Управление")}</div>
+        {(["friends", "requests"] as const).map(key => (
+          <button key={key} aria-pressed={key === "requests" ? requests : !requests}
+            onClick={() => switchTab(key === "friends" ? "friends" : "incoming")}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons[key]} /></svg>
+            {titles[key]}<span>{key === "friends" ? data.friends?.length ?? "—" : data.incoming?.length ?? "—"}</span>
+          </button>
+        ))}
+      </aside>
+      <section>
+        <div ref={request_panel} hidden={!requests}>
+          <FriendForm port={port} onSuccess={() => {
+            if (request_panel.current && !request_panel.current.hidden) switchTab("outgoing");
+            load();
+          }} />
+        </div>
+        <div className={styles.toolbar}>
+          {requests ? (
+            <div className={styles.directions} role="group" aria-label={titles.requests}>
+              {(["incoming", "outgoing"] as const).map(key => (
+                <button key={key} aria-pressed={tab === key} onClick={() => switchTab(key)}>
+                  {titles[key]}<span>{data[key]?.length ?? "—"}</span>
+                </button>
+              ))}
+            </div>
+          ) : <h1>{t("friends_tab_friends", "Список друзей")}</h1>}
+          <label>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input type="search" aria-label={placeholder} placeholder={placeholder} value={query}
+              onChange={event => { set_query(event.target.value); home_scroll.current?.scrollTo({ top: 0 }); }} />
+          </label>
+        </div>
+        {(offline || failed) && <div role="alert">{offline ? t("toast_no_connection", "Нет подключения к серверу.") : t("error_server", "Ошибка сервера.")}</div>}
+        <div className={styles.list} ref={home_scroll}>
+          {loading ? <div className={styles.empty}><LoadingDots /></div> : visible.length ? visible.map(entry => {
+            const user = extractUser(entry);
+            const hash = heads[user.username ?? ""];
+            return (
+              <FriendCard key={user.id ?? user.username} entry={entry}
+                src={hash ? backendUrl(port, "/friends/head/" + hash) : undefined}
+                actions={<>
+                  {tab === "incoming" && <button className={styles.primary} disabled={busy || !user.id}
+                    onClick={() => doAction(user.id, "accept")}>{t("friends_accept", "Принять")}</button>}
+                  <button disabled={busy || !user.id} onClick={() => doAction(user.id, tab === "incoming" ? "decline" : undefined)}>
+                    {tab === "incoming" ? t("friends_decline", "Отклонить") :
+                      tab === "friends" ? t("friends_remove", "Удалить") : t("friends_cancel", "Отменить")}
+                  </button>
+                </>} />
+            );
+          }) : !offline && (
+            <div className={styles.empty}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons[tab]} /></svg>
+              {filter ? t("friends_search_not_found", "Пользователь не найден.") : empty[tab]}
             </div>
           )}
         </div>
-      </div>
-
-      <div className="innerSidebar">
-        <div className={styles.sidebarSection}>{t("friends_sidebar_title", "Управление")}</div>
-
-        <button
-          className={tab === "friends" ? styles.btnNavActive : styles.btnNavInactive}
-          onClick={() => switchTab("friends")}
-        >{t("friends_nav_friends", "Друзья")}</button>
-        <button
-          className={tab === "requests" ? styles.btnNavActive : styles.btnNavInactive}
-          onClick={() => switchTab("requests")}
-        >{t("friends_nav_requests", "Заявки")}</button>
-
-        <button className={styles.btnAddFriend} onClick={() => setShowAdd(true)}>
-          {t("friends_nav_add", "Добавить друга")}
-        </button>
-
-        <div style={{ flex: 1 }} />
-        <button className={styles.btnBack} onClick={onBack}>{t("btn_back", "Назад")}</button>
-      </div>
-
-      {showAdd && (
-        <AddFriendDialog
-          port={port}
-          onClose={() => setShowAdd(false)}
-          onSuccess={() => { setShowAdd(false); load(); }}
-        />
-      )}
-    </div>
+      </section>
+    </main>
   );
 }

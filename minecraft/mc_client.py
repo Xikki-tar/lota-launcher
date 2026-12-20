@@ -399,7 +399,7 @@ def get_latest_release_id() -> str:
     return str(latest)
 
 
-def get_loader_artifact(tags: list[str] | None) -> tuple[str, str, str]:
+def loader_spec(tags: list[str] | None) -> tuple[str, str]:
     matches = set()
     for tag in tags if isinstance(tags, list) else []:
         if isinstance(tag, str):
@@ -409,7 +409,11 @@ def get_loader_artifact(tags: list[str] | None) -> tuple[str, str, str]:
     if len(matches) > 1:
         raise RuntimeError(f"Conflicting loader tags: {', '.join(loader + version for loader, version in sorted(matches))}")
 
-    loader, version = next(iter(matches), ("forge", FORGE_VERSION))
+    return next(iter(matches), ("forge", FORGE_VERSION))
+
+
+def get_loader_artifact(tags: list[str] | None) -> tuple[str, str, str]:
+    loader, version = loader_spec(tags)
     if loader == "neoforge":
         name = f"neoforge-{version}"
         return "NeoForge", name, f"{NEOFORGE_MAVEN_BASE}/{version}/{name}-installer.jar"

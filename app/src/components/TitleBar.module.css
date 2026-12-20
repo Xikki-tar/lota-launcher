@@ -111,3 +111,16 @@
   border-color: rgba(239, 68, 68, 0.65);
   color: #F18A80;
 }
+
+:global(.app):has([data-home]) .bar {
+  background: #0c0a08;
+  border-bottom: none;
+  height: 28px;
+}
+:global(.app):has([data-home]) .logoWrap,
+:global(.app):has([data-home]) .title { display: none }
+:global(.app):has([data-home]) .btn:not(:hover) {
+  background: transparent;
+  border-color: transparent;
+  color: #a58e75;
+}
