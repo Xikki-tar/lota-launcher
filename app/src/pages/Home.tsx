@@ -27,6 +27,7 @@ interface ActiveBuild {
   name?: string;
   version?: string;
   automatic?: boolean;
+  background?: string;
   minecraft?: string;
   loader?: string;
 }
@@ -212,6 +213,15 @@ export default function Home() {
       <div className={styles.page} ref={home_scroll}>
         <div className={styles.content}>
           <section className={styles.banner}>
+            {port && build.background && (
+              <img
+                className={styles.landscape}
+                key={build.background}
+                src={backendUrl(port, `/library/image?path=${encodeURIComponent(build.background)}`)}
+                alt=""
+                onError={event => { event.currentTarget.hidden = true; }}
+              />
+            )}
             <div className={styles.build}>
               <small>{build.automatic || !build.name
                 ? t("home_auto", "Автовыбор сборки")

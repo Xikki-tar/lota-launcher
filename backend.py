@@ -1016,6 +1016,11 @@ def active_build():
         "version": source.get("version"),
         "automatic": automatic,
     }
+    background = source.get("background")
+    if isinstance(background, str) and background:
+        path = _safe_child(lib.paths.cache_dir, background)
+        if path and path.is_file():
+            result["background"] = background
     try:
         loader, version = loader_spec(source.get("tags"))
     except RuntimeError:

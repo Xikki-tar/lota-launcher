@@ -25,15 +25,19 @@
   align-items: center;
   padding-left: 5%;
 }
-.banner::before {
+.banner::before, .landscape {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url("/sunset.png") center / 100% 100% no-repeat;
+  width: 100%;
+  height: 100%;
   image-rendering: pixelated;
   mask-image: linear-gradient(90deg, transparent 7%, #0003 29%, black 65%);
 }
+.banner::before { background: url("/sunset.png") center / 100% 100% no-repeat }
+.landscape { object-fit: cover; background: #17110c }
+.banner:has(.landscape:not([hidden]))::before { display: none }
 .build { width: 58% }
 .build small {
   color: var(--gold);
