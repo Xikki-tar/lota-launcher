@@ -134,130 +134,40 @@
 .badgeWarn { color: #e7af60 }
 .infoActions { display: flex; margin: 16px 0 0; flex-wrap: wrap; gap: 8px }
 .infoActions button { padding: 10px 12px }
-.instancePanel > * { flex-shrink: 0 }
-
-@keyframes instancePanelIn {
-  from { opacity: 0; transform: scale(0.95) translateY(10px); }
-  to   { opacity: 1; transform: scale(1)    translateY(0);    }
-}
-
-.instanceOverlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(7, 5, 3, 0.75);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  opacity: 0;
-  transition: opacity 180ms ease;
-}
-
-.instanceOverlayVisible {
-  opacity: 1;
-}
 
 .instancePanel {
-  width: calc(100% - 80px);
-  max-width: 650px;
-  max-height: calc(100% - 80px);
-  overflow-y: auto;
+  margin: auto;
+  width: min(520px, 92vw);
+  max-height: calc(100vh - 60px);
   background: #15100c;
-  border: 1px solid #3A2A1A;
+  border: 1px solid #392c1f;
   border-radius: 14px;
-  padding: 28px 32px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.8);
-  animation: instancePanelIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  color: #efe1cf;
+  color-scheme: dark;
 }
-
-.instanceTitle {
-  font-size: 22px;
-  font-weight: 800;
-  color: #F7E4C8;
-  margin-bottom: 2px;
-}
-
-.instanceSubtitle {
-  font-size: 14px;
-  color: #A58E75;
-  margin-bottom: 6px;
-}
-
-.instanceFieldLabel {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  color: #9C8368;
-  margin-top: 4px;
-}
-
-.instanceField {
+.instancePanel::backdrop { background: #070503c9 }
+.instancePanel form { padding: clamp(18px, 3.5vh, 28px) 26px }
+.instancePanel h2 { font-size: 19px; margin-bottom: 20px }
+.instancePanel fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; border: 0 }
+.instancePanel label { display: block; margin-bottom: 7px; color: #baa892; font-size: 12px }
+.instancePanel input, .instancePanel textarea {
+  display: block;
   width: 100%;
-  box-sizing: border-box;
+  min-width: 0;
   background: #0e0b09;
-  border: 1px solid #4A3523;
+  border: 1px solid #392c1f;
   border-radius: 7px;
-  padding: 8px 12px;
-  color: #F3E7D6;
-  font-size: 14px;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s;
-  min-height: 36px;
-}
-
-.instanceField:focus       { border-color: #F5B449; }
-.instanceField::placeholder { color: #7A6450; }
-.instanceField:disabled    { opacity: 0.45; }
-
-select.instanceField { cursor: pointer; }
-
-.instanceTextarea {
-  width: 100%;
-  box-sizing: border-box;
-  height: 76px;
+  padding: 10px 12px;
+  color: #efe1cf;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
   resize: vertical;
-  background: #0e0b09;
-  border: 1px solid #4A3523;
-  border-radius: 7px;
-  padding: 8px 12px;
-  color: #F3E7D6;
-  font-size: 14px;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s;
-  line-height: 1.5;
+  caret-color: var(--gold);
 }
-
-.instanceTextarea:focus       { border-color: #F5B449; }
-.instanceTextarea::placeholder { color: #7A6450; }
-
-.instanceRow {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.instanceFieldGrow {
-  flex: 1;
-  width: auto;
-}
-
-.instanceError {
-  font-size: 13px;
-  color: #fca5a5;
-  background: rgba(239, 68, 68, 0.12);
-  border-radius: 8px;
-  padding: 6px 10px;
-}
-
-.instanceBtns {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
-}
+.instancePanel textarea { min-height: 60px; max-height: 22vh }
+.instancePanel :is(input,textarea):focus { border-color: #93672f; outline: none }
+.instanceRow, .instancePanel footer { display: flex; gap: 10px }
+.instancePanel footer { justify-content: flex-end; margin-top: 22px }
+.instancePanel .btnSecondary { margin-right: auto; padding-inline: 8px }
+.instanceError { font-size: 13px; color: #f0a493; margin-top: 12px }

@@ -1,0 +1,39 @@
+.picker { position: relative; min-width: 0 }
+.picker button, .picker [role=option] {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  cursor: pointer;
+}
+.picker button { width: 100%; min-height: 40px; background: #15100c; color: #efe1cf }
+.picker svg { flex: none; width: 16px; fill: none; stroke: currentColor; stroke-width: 1.7 }
+.picker button[aria-expanded=true] { border-color: #93672f; outline: none }
+.picker button[aria-expanded=true] svg { transform: rotate(180deg); color: var(--gold) }
+.picker [role=listbox] {
+  position: absolute;
+  max-height: min(200px, 35vh);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #483421 transparent;
+  z-index: 1;
+  top: calc(100% + 6px);
+  width: 100%;
+  border-radius: 9px;
+  background: #19130e;
+  border: 1px solid #392c1f;
+  box-shadow: 0 8px 20px #0007;
+  padding: 5px;
+}
+.picker [role=option] {
+  min-height: 37px;
+  padding: 8px 9px;
+  border-radius: 5px;
+  color: #dbcbb7;
+}
+.picker [role=option][data-active] { background: #2b2014; color: #ffdfa8 }
+.picker [role=option][aria-selected=true] { color: var(--gold) }
+.picker span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.picker button, .picker [role=option] { gap: 10px }
+.picker button { padding: 9px 13px; border: 1px solid #392c1f; border-radius: 7px }
+.picker button:hover:not(:disabled) { border-color: #93672f }

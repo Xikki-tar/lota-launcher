@@ -69,79 +69,47 @@ body {
 
 .splash {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
-  font-size: 14px;
-  letter-spacing: 0.5px;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  background: #0c0a08;
+  overflow: hidden;
 }
-
-.startupError {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 32px;
-  text-align: center;
+.splash::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: min(60vh, 34vw);
+  background: url("/sunset.png") center bottom / 100% auto no-repeat;
+  image-rendering: pixelated;
+  mask-image: linear-gradient(transparent, #0006 54%, #0009);
+  z-index: -1;
 }
-
-.startupErrorTitle {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--error-text);
+.splashBrand {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  margin-bottom: 12vh;
+  font-size: clamp(24px, 2.45vw, 36px);
 }
-
-.startupErrorText {
-  max-width: 460px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-muted);
+.splashBrand img {
+  width: clamp(74px, 13vh, 120px);
+  mix-blend-mode: screen;
+  image-rendering: pixelated;
 }
-
-.startupErrorDetails {
-  max-width: 600px;
-  max-height: 200px;
-  margin: 0;
-  padding: 10px 12px;
-  overflow: auto;
-  background: #0A0806;
-  border: 1px solid #2A1E14;
-  border-radius: 10px;
-  font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", monospace;
-  font-size: 11px;
-  line-height: 1.5;
-  text-align: left;
-  color: var(--text-muted);
-  white-space: pre-wrap;
-  word-break: break-all;
-  user-select: text;
+.splashPixels { display: flex; gap: 7px; margin-top: 12px }
+.splashPixels i { width: 7px; height: 7px; background: #e9a73e }
+@media (prefers-reduced-motion: no-preference) {
+  .splashPixels i { animation: splashPulse 1.4s steps(4) infinite }
+  .splashPixels i:nth-child(2) { animation-delay: -1.26s }
+  .splashPixels i:nth-child(3) { animation-delay: -1.12s }
+  .splashPixels i:nth-child(4) { animation-delay: -.98s }
+  .splashPixels i:nth-child(5) { animation-delay: -.84s }
 }
-
-.startupErrorRetry {
-  min-height: 36px;
-  padding: 8px 20px;
-  background: var(--accent-dim);
-  border: 1px solid rgba(245, 180, 73, 0.5);
-  border-radius: 12px;
-  color: var(--accent);
-  font-size: 14px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.startupErrorRetry:hover {
-  background: rgba(245, 180, 73, 0.28);
-  border-color: rgba(245, 180, 73, 0.8);
-}
-
-.startupErrorRetry:focus-visible {
-  outline: 2px solid rgba(245, 180, 73, 0.8);
-  outline-offset: 2px;
+@keyframes splashPulse {
+  0%, 60%, 100% { opacity: .25 }
+  25% { opacity: 1 }
 }
 
 .innerLayout {

@@ -6,7 +6,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useBackend, apiGet, apiPost, invalidateCache } from "../lib/BackendContext";
 import { useI18n } from "../lib/I18nContext";
 import type { PageContext } from "../components/Layout";
-import UpdateDialog from "../components/UpdateDialog";
+import Picker from "../components/Picker";
 import LoadingDots from "../components/LoadingDots";
 import { checkForUpdate, isInAppUpdateMode, type UpdateCheckResult, type UpdateMode } from "../lib/update";
 import styles from "./Settings.module.css";
@@ -39,65 +39,9 @@ function memory_error(data: SettingsData) {
   return min > max ? "settings_memory_warning" : "";
 }
 
-function LanguagePicker({ value, choose }: { value: string; choose: (language: string) => void }) {
-  const { t } = useI18n();
-  const selected = LANGUAGES.includes(value) ? value : "Русский";
-  const [active, set_active] = useState<string | null>(null);
-  const expanded = active !== null;
-
-  function select_language(language: string) {
-    set_active(null);
-    if (language !== selected) choose(language);
-  }
-
-  function handle_key(event: React.KeyboardEvent<HTMLButtonElement>) {
-    const index = LANGUAGES.indexOf(active ?? selected);
-    switch (event.key) {
-      case "ArrowDown": set_active(LANGUAGES[(index + 1) % LANGUAGES.length]); break;
-      case "ArrowUp": set_active(LANGUAGES[(index + LANGUAGES.length - 1) % LANGUAGES.length]); break;
-      case "Home": set_active(LANGUAGES[0]); break;
-      case "End": set_active(LANGUAGES[LANGUAGES.length - 1]); break;
-      case "Escape": set_active(null); break;
-      case "Enter":
-      case " ":
-        if (active) select_language(active);
-        else set_active(selected);
-        break;
-      default: return;
-    }
-    event.preventDefault();
-  }
-
-  return (
-    <div className={styles.row}>
-      <label id="language_label" htmlFor="language_picker">{t("settings_group_language", "Язык")}</label>
-      <div className={styles.language}>
-        <button id="language_picker" type="button" role="combobox" aria-expanded={expanded}
-          aria-labelledby="language_label" aria-controls="language_options"
-          aria-activedescendant={active ? "language_" + LANGUAGES.indexOf(active) : undefined}
-          onClick={event => { event.currentTarget.focus(); set_active(expanded ? null : selected); }}
-          onBlur={() => set_active(null)} onKeyDown={handle_key}>
-          {selected}
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" /></svg>
-        </button>
-        <div id="language_options" role="listbox" aria-labelledby="language_label" hidden={!expanded}>
-          {LANGUAGES.map((language, index) => (
-            <div key={language} id={"language_" + index} role="option" aria-selected={language === selected}
-              data-active={active === language || undefined}
-              onMouseDown={event => event.preventDefault()} onMouseMove={() => set_active(language)}
-              onClick={() => select_language(language)}>
-              {language}
-              {language === selected && <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m2 8 4 4 8-8" /></svg>}
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export default function Settings() {
+export default function Settings({ on_update }: { on_update: (info: UpdateCheckResult) => void }) {
   const port = useBackend();
+  const restart_dialog = useRef<HTMLDialogElement>(null);
   const { t, refresh: refreshI18n } = useI18n();
   const { home_scroll, onDebugModeChange } = useOutletContext<PageContext>();
   const [form, setForm] = useState<SettingsData>({});
@@ -123,7 +67,6 @@ export default function Settings() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMode, setUpdateMode] = useState<UpdateMode>(null);
   const [updateNote, setUpdateNote] = useState("");
-  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
   useEffect(() => {
     load();
@@ -137,12 +80,10 @@ export default function Settings() {
   useEffect(() => { getVersion().then(setAppVersion).catch(() => {}); }, []);
   useEffect(() => { invoke<string>("get_display_version").then(setDisplayVersion).catch(() => {}); }, []);
 
-  // тихая проверка режима апдейта (и заодно наличия обновления для appimage) при заходе в настройки
   useEffect(() => {
     if (!appVersion) return;
     checkForUpdate(port, appVersion).then(info => {
       setUpdateMode(info.mode);
-      if (isInAppUpdateMode(info.mode) && info.update_available && info.url) setUpdateInfo(info);
     }).catch(() => {});
   }, [port, appVersion]);
 
@@ -154,7 +95,7 @@ export default function Settings() {
       setUpdateMode(info.mode);
       if (!isInAppUpdateMode(info.mode)) return;
       if (info.update_available && info.url) {
-        setUpdateInfo(info);
+        on_update(info);
       } else {
         setUpdateNote(t("update_none_found", "Обновлений не найдено."));
       }
@@ -165,7 +106,7 @@ export default function Settings() {
     }
   }
 
-  async function handleRestartToUpdater() {
+  async function handleRestartToUpdater(confirmed = false) {
     setCheckingUpdate(true);
     setUpdateNote("");
     try {
@@ -174,7 +115,8 @@ export default function Settings() {
         setUpdateNote(t("update_game_running", "Нельзя обновиться, пока игра запущена."));
         return;
       }
-      if (!window.confirm(t("update_restart_confirm", "Перезапустить лаунчер для проверки обновлений?"))) {
+      if (!confirmed) {
+        restart_dialog.current?.showModal();
         return;
       }
       await invoke("restart_to_updater");
@@ -270,6 +212,7 @@ export default function Settings() {
     change({ java_path: path, auto_java_version: false }, defer);
   }
 
+  const language_index = LANGUAGES.indexOf(form.language ?? "");
   const warning = memory_error(form);
   const autoJava = form.auto_java_version ?? true;
   const javaPath = (form.java_path ?? "").trim();
@@ -323,7 +266,14 @@ export default function Settings() {
           <fieldset onBlur={save}>
             {section === "launcher" && (
               <>
-                <LanguagePicker value={form.language ?? "Русский"} choose={language => change({ language })} />
+                <div className={styles.row}>
+                  <label id="language_label" htmlFor="language_picker">{t("settings_group_language", "Язык")}</label>
+                  <div className={styles.language}>
+                    <Picker id="language" options={LANGUAGES}
+                      selected={language_index < 0 ? 1 : language_index}
+                      choose={index => change({ language: LANGUAGES[index] })} />
+                  </div>
+                </div>
                 <div className={styles.row} title={t("settings_themes_text")}>
                   {t("btn_themes", "Темы")}
                   <small>{t("settings_soon", "Скоро")}</small>
@@ -338,7 +288,7 @@ export default function Settings() {
                     <small>{t("update_current_version", "Текущая версия:")} {displayVersion || appVersion || "—"}</small>
                   </span>
                   {(isInAppUpdateMode(updateMode) || updateMode === "external") && (
-                    <button disabled={checkingUpdate} onClick={updateMode === "external" ? handleRestartToUpdater : handleCheckUpdate}>
+                    <button disabled={checkingUpdate} onClick={updateMode === "external" ? () => handleRestartToUpdater() : handleCheckUpdate}>
                       {checkingUpdate ? t("update_checking", "Проверяю...") : t("update_btn_check", "Проверить обновления")}
                     </button>
                   )}
@@ -413,7 +363,19 @@ export default function Settings() {
           </fieldset>
         )}
       </div>
-      {updateInfo && <UpdateDialog port={port} info={updateInfo} onClose={() => setUpdateInfo(null)} />}
+      <dialog ref={restart_dialog} className={styles.restart} aria-labelledby="restart_title"
+        onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+        <div>
+          <h2 id="restart_title">{t("update_dialog_title", "Обновление лаунчера")}</h2>
+          <p>{t("update_restart_confirm", "Перезапустить лаунчер для проверки обновлений?")}</p>
+          <footer>
+            <button onClick={() => restart_dialog.current?.close()}>{t("library_instance_cancel", "Отмена")}</button>
+            <button onClick={() => { restart_dialog.current?.close(); handleRestartToUpdater(true); }}>
+              {t("restart_launcher", "Перезапустить")}
+            </button>
+          </footer>
+        </div>
+      </dialog>
     </div>
   );
 }

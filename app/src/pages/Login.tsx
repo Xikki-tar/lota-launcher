@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useBackend, apiGet, apiPost, apiDelete, invalidateCache } from "../lib/BackendContext";
 import { useI18n } from "../lib/I18nContext";
@@ -32,13 +32,13 @@ function normalizeTelegramUrl(url: string): string {
 
 type RegStep = "choice" | "waiting" | "complete";
 
-interface RegisterModalProps {
+interface RegistrationProps {
   port: number | null;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-function RegisterModal({ port, onClose, onSuccess }: RegisterModalProps) {
+function Registration({ port, onClose, onSuccess }: RegistrationProps) {
   const { t } = useI18n();
   const [step, setStep] = useState<RegStep>("choice");
   const [linkToken, setLinkToken] = useState("");
@@ -46,77 +46,101 @@ function RegisterModal({ port, onClose, onSuccess }: RegisterModalProps) {
   const [username, setUsername] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [restoring, set_restoring] = useState(true);
+  const [copied, set_copied] = useState(false);
+  const [manual_link, set_manual_link] = useState(false);
 
-  // восстанавливаем ссылку если юзер закрыл окно и открыл снова
   useEffect(() => {
+    let active = true;
     apiGet<{ link_token?: string; telegram_url?: string }>(port, "/register/link", 0)
-      .then((saved) => {
-        if (saved?.link_token && saved.telegram_url) {
+      .then(saved => {
+        if (active && saved?.link_token && saved.telegram_url) {
           setLinkToken(saved.link_token);
           setTelegramUrl(normalizeTelegramUrl(saved.telegram_url));
           setStep("waiting");
-          startPolling(saved.link_token);
         }
       })
-      .catch(() => {});
-    return () => stopPolling();
-  }, []);
+      .catch(() => {})
+      .finally(() => { if (active) set_restoring(false); });
+    return () => { active = false; };
+  }, [port]);
 
-  function startPolling(token: string) {
-    stopPolling();
-    pollRef.current = setInterval(() => doPoll(token), 3000);
-  }
-
-  function stopPolling() {
-    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-  }
-
-  async function doPoll(token: string) {
-    try {
-      const res = await apiGet<ApiResp>(port, `/register/poll?link_token=${encodeURIComponent(token)}`, 0);
-      if (!res.ok && res.status === 0) { stopPolling(); setError(t("toast_no_connection", "Нет подключения к серверу.")); return; }
-      if (res.status === 404) { stopPolling(); resetToChoice(); setError(t("register_invalid_link", "Ссылка не найдена. Создайте новую.")); return; }
-      if (!res.ok) return;
-      const status = extractStatus(res.data);
-      if (status === "pending") { setError(""); return; }
-      if (["verified", "confirmed", "approved", "success"].includes(status)) { stopPolling(); setError(""); setStep("complete"); return; }
-      if (status === "expired") { stopPolling(); resetToChoice(); setError(t("register_link_expired", "Ссылка истекла. Запросите новую.")); return; }
-      if (status === "denied") { stopPolling(); resetToChoice(); setError(t("register_denied", "Регистрация отклонена.")); return; }
-      if (status === "completed") { stopPolling(); resetToChoice(); setError(t("register_already_completed", "Эта регистрация уже завершена.")); }
-    } catch {
-      stopPolling();
-      setError(t("toast_no_connection", "Нет подключения к серверу."));
+  useEffect(() => {
+    function handle_escape(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) onClose();
     }
-  }
+    document.addEventListener("keydown", handle_escape);
+    return () => document.removeEventListener("keydown", handle_escape);
+  }, [busy, onClose]);
 
-  function resetToChoice(clearLink = true) {
-    stopPolling();
-    if (clearLink) {
-      setLinkToken(""); setTelegramUrl("");
-      apiDelete(port, "/register/link").catch(() => {});
+  useEffect(() => {
+    if (step !== "waiting" || !linkToken || busy) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll_status() {
+      try {
+        const res = await apiGet<ApiResp>(port, `/register/poll?link_token=${encodeURIComponent(linkToken)}`, 0);
+        if (!active) return;
+        const status = extractStatus(res.data ?? {});
+        if (res.status === 404 || res.status === 410 || ["expired", "denied", "completed"].includes(status)) {
+          resetToChoice();
+          if (res.status === 404) setError(t("register_invalid_link", "Ссылка не найдена. Создайте новую."));
+          else if (status === "denied") setError(t("register_denied", "Регистрация отклонена."));
+          else if (status === "completed") setError(t("register_already_completed", "Эта регистрация уже завершена."));
+          else setError(t("register_link_expired", "Ссылка истекла. Запросите новую."));
+          return;
+        }
+        if (res.ok && ["verified", "confirmed", "approved", "success"].includes(status)) {
+          setError("");
+          setStep("complete");
+          return;
+        }
+        setError(res.ok ? "" : res.status === 0 ? t("toast_no_connection", "Нет подключения к серверу.") : t("error_server", "Ошибка сервера."));
+      } catch {
+        if (active) setError(t("toast_no_connection", "Нет подключения к серверу."));
+      }
+      if (active) timer = setTimeout(poll_status, 3000);
     }
-    setUsername(""); setError(""); setStep("choice");
+    poll_status();
+    return () => { active = false; clearTimeout(timer); };
+  }, [port, linkToken, step, busy]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => set_copied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  function resetToChoice() {
+    setLinkToken("");
+    setTelegramUrl("");
+    set_copied(false);
+    set_manual_link(false);
+    setUsername("");
+    setError("");
+    setStep("choice");
+    apiDelete(port, "/register/link").catch(() => {});
   }
 
   async function requestTelegramLink() {
-    if (linkToken && telegramUrl) { setStep("waiting"); setError(""); startPolling(linkToken); return; }
-    setStep("waiting");
-    setError(t("register_creating_link", "Создаю ссылку..."));
+    if (busy || restoring) return;
+    setError("");
     setBusy(true);
     try {
       const res = await apiPost<ApiResp>(port, "/register/telegram-link");
-      setBusy(false);
-      if (!res.ok || res.status === 0) { resetToChoice(); setError(t("toast_no_connection", "Нет подключения к серверу.")); return; }
-      if (res.status === 429) { resetToChoice(); setError(t("register_rate_limited", "Слишком много запросов. Попробуйте позже.")); return; }
-      if (res.status !== 200) { resetToChoice(); setError(t("error_server", "Ошибка сервера.")); return; }
-      const token = String(res.data.link_token ?? "").trim();
-      const url = normalizeTelegramUrl(String(res.data.telegram_url ?? "").trim());
-      if (!token || !url) { resetToChoice(); setError(t("error_server", "Ошибка сервера.")); return; }
-      setLinkToken(token); setTelegramUrl(url);
+      if (res.status === 429) { setError(t("register_rate_limited", "Слишком много запросов. Попробуйте позже.")); return; }
+      if (!res.status) { setError(t("toast_no_connection", "Нет подключения к серверу.")); return; }
+      const token = String(res.data?.link_token ?? "").trim();
+      const url = normalizeTelegramUrl(String(res.data?.telegram_url ?? "").trim());
+      if (!res.ok || !token || !url) { setError(t("error_server", "Ошибка сервера.")); return; }
       await apiPost(port, "/register/link", { link_token: token, telegram_url: url });
-      setError(""); startPolling(token);
-    } catch { setBusy(false); resetToChoice(); setError(t("toast_no_connection", "Нет подключения к серверу.")); }
+      set_copied(false);
+      set_manual_link(false);
+      setLinkToken(token);
+      setTelegramUrl(url);
+      setStep("waiting");
+    } catch { setError(t("toast_no_connection", "Нет подключения к серверу.")); }
+    finally { setBusy(false); }
   }
 
   async function completeRegistration() {
@@ -124,7 +148,6 @@ function RegisterModal({ port, onClose, onSuccess }: RegisterModalProps) {
     setBusy(true); setError("");
     try {
       const res = await apiPost<ApiResp>(port, "/register/complete", { link_token: linkToken, username: username.trim() });
-      setBusy(false);
       if (!res.ok && res.status === 0) { setError(t("toast_no_connection", "Нет подключения к серверу.")); return; }
       if (res.status === 200 && res.ok) {
         await apiDelete(port, "/register/link").catch(() => {});
@@ -147,53 +170,73 @@ function RegisterModal({ port, onClose, onSuccess }: RegisterModalProps) {
       if (res.status === 410) { resetToChoice(); setError(t("register_link_expired", "Ссылка истекла. Запросите новую.")); return; }
       if (res.status === 400 && err.startsWith("bad_username")) { setError(t("register_username_invalid", "Ник 4-32 символа, только латиница, цифры и _.")); return; }
       setError(t("error_server", "Ошибка сервера."));
-    } catch { setBusy(false); setError(t("toast_no_connection", "Нет подключения к серверу.")); }
+    } catch { setError(t("toast_no_connection", "Нет подключения к серверу.")); }
+    finally { setBusy(false); }
   }
 
-  function openTelegram() {
-    if (telegramUrl) invoke("plugin:opener|open_url", { url: telegramUrl });
+  async function openTelegram() {
+    try { await invoke("plugin:opener|open_url", { url: telegramUrl }); }
+    catch { set_manual_link(true); }
   }
 
-  function copyLink() {
-    if (telegramUrl) navigator.clipboard.writeText(telegramUrl);
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(telegramUrl);
+      set_copied(true);
+    } catch { set_manual_link(true); }
   }
+
+  const number = step === "choice" ? 1 : step === "waiting" ? 2 : 3;
 
   return (
-    <div className={styles.overlay} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={styles.modal}>
-        <div className={styles.modalTitle}>{t("register_links_title", "Регистрация")}</div>
-
-        {step === "choice" && (
-          <>
-            <div className={styles.modalText}>{t("register_links_subtitle", "Выберите способ регистрации.")}</div>
-            <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={requestTelegramLink} disabled={busy}>{t("register_telegram", "Telegram")}</button>
-          </>
-        )}
-
-        {step === "waiting" && (
-          <>
-            <div className={styles.modalText}>{t("register_waiting_text", "Скопируйте ссылку или откройте Telegram, подтвердьте аккаунт через бота.")}</div>
-            <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={openTelegram} disabled={busy || !telegramUrl}>{t("register_open_link", "Открыть Telegram")}</button>
-            <button className={`${styles.btn} ${styles.btnSecondary}`} onClick={copyLink} disabled={busy || !telegramUrl}>{t("register_copy_link", "Скопировать ссылку")}</button>
-            <button className={`${styles.btn} ${styles.btnSecondary}`} onClick={() => resetToChoice()} disabled={busy}>{t("btn_back", "Назад")}</button>
-          </>
-        )}
-
-        {step === "complete" && (
-          <>
-            <div className={styles.modalText}>{t("register_verified_text", "Telegram подтверждён. Введите ник для аккаунта.")}</div>
-            <input className={styles.input} placeholder={t("register_username_placeholder", "Никнейм")} value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && completeRegistration()}
-              disabled={busy} autoFocus />
-            <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={completeRegistration} disabled={busy}>{t("register_complete_button", "Завершить регистрацию")}</button>
-          </>
-        )}
-
-        {error && <div className={styles.error}>{error}</div>}
-        <button className={`${styles.btn} ${styles.btnSecondary}`} onClick={onClose} disabled={busy}>{t("btn_close", "Закрыть")}</button>
+    <section className={styles.panel} aria-labelledby="registration_title">
+      <div className={styles.steps} aria-live="polite">
+        <span>0{number} / 03</span>
+        {[1, 2, 3].map(index => <i key={index} data-done={index <= number} />)}
       </div>
-    </div>
+      <h1 id="registration_title">{t("register_links_title", "Регистрация")}</h1>
+      {step === "choice" && (
+        <>
+          <p>{t("register_links_subtitle", "Подтверди аккаунт через бота в Telegram, затем выбери ник.")}</p>
+          <button className={styles.primary} onClick={requestTelegramLink} disabled={busy || restoring}>
+            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M1 9 19 2l-3 16-6-5-3 3v-4l9-8L5 11Z" /></svg>
+            {busy ? t("register_creating_link", "Создаю ссылку…") : t("register_telegram", "Telegram")}
+          </button>
+        </>
+      )}
+      {step === "waiting" && (
+        <>
+          <p role="status">{t("register_waiting_text", "Открой Telegram и подтверди регистрацию в боте. Лаунчер сам перейдёт к следующему шагу.")}</p>
+          <button className={styles.primary} onClick={openTelegram} disabled={busy} autoFocus>
+            {t("register_open_link", "Открыть Telegram")}
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" /></svg>
+          </button>
+          <button className={styles.secondary} onClick={copyLink} disabled={busy} aria-live="polite">
+            {copied ? t("play_error_copied", "Скопировано") : t("register_copy_link", "Скопировать ссылку")}
+          </button>
+          {manual_link && <input readOnly aria-label="Telegram" value={telegramUrl} onFocus={event => event.target.select()} />}
+          <button className={styles.link} onClick={requestTelegramLink} disabled={busy}>
+            {busy ? t("register_creating_link", "Создаю ссылку…") : t("register_retry_link", "Создать другую ссылку")}
+          </button>
+        </>
+      )}
+      {step === "complete" && (
+        <form onSubmit={event => { event.preventDefault(); if (!busy) completeRegistration(); }}>
+          <p>{t("register_verified_text", "Telegram подтверждён. Выбери ник для входа в лаунчер.")}</p>
+          <label htmlFor="register_name">{t("login_placeholder_username", "Никнейм")}</label>
+          <input id="register_name" autoComplete="username" value={username}
+            onChange={event => setUsername(event.target.value)} disabled={busy} autoFocus />
+          <button className={styles.primary} disabled={busy}>
+            {busy ? "…" : t("register_complete_button", "Завершить регистрацию")}
+          </button>
+        </form>
+      )}
+      {error && <div role="alert" className={styles.error}>{error}</div>}
+      <button className={styles.link} onClick={onClose} disabled={busy} autoFocus>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M14 8H2m5-5L2 8l5 5" /></svg>
+        {t("back_to_login", "Вернуться ко входу")}
+      </button>
+    </section>
   );
 }
 
@@ -208,6 +251,7 @@ export default function Login({ onLogin }: LoginProps) {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [show_password, set_show_password] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
 
   async function handleLogin() {
@@ -216,7 +260,6 @@ export default function Login({ onLogin }: LoginProps) {
     setBusy(true); setError("");
     try {
       const res = await apiPost<ApiResp>(port, "/login", { username: username.trim(), code: code.trim() });
-      setBusy(false);
       if (!res.ok && res.status === 0) { setError(t("toast_no_connection", "Нет подключения к серверу.")); return; }
       if (res.status === 200 && res.ok) {
         const d = res.data;
@@ -240,9 +283,8 @@ export default function Login({ onLogin }: LoginProps) {
       if (res.status >= 500) { setError(t("error_server", "Ошибка сервера. Попробуйте позже.")); return; }
       setError(t("error_auth", "Ошибка авторизации."));
     } catch {
-      setBusy(false);
       setError(t("toast_no_connection", "Нет подключения к серверу."));
-    }
+    } finally { setBusy(false); }
   }
 
   function onRegisterSuccess() {
@@ -251,35 +293,38 @@ export default function Login({ onLogin }: LoginProps) {
   }
 
   return (
-    <div className={styles.page}>
-      <div className={styles.card}>
-        <div className={styles.title}>{t("login_title", "Вход в аккаунт")}</div>
-        <div className={styles.subtitle}>{t("login_subtitle", "Введи ник и пароль, чтобы получить доступ к сборке.")}</div>
-
-        <input className={styles.input} placeholder={t("login_placeholder_username", "Никнейм")} value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleLogin()}
-          disabled={busy} autoFocus />
-        <input className={styles.input} type="password" placeholder={t("login_placeholder_code", "Пароль")} value={code}
-          onChange={(e) => setCode(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleLogin()}
-          disabled={busy} />
-
-        <div className={styles.loginBtnWrap}>
-          <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleLogin} disabled={busy}>
-            {busy ? "..." : t("login_button", "Войти")}
+    <main className={styles.page}>
+      {showRegister ? (
+        <Registration port={port} onClose={() => setShowRegister(false)} onSuccess={onRegisterSuccess} />
+      ) : (
+        <form className={styles.panel} onSubmit={event => { event.preventDefault(); if (!busy) handleLogin(); }}>
+          <h1>{t("login_title", "Вход в аккаунт")}</h1>
+          <label htmlFor="login_name">{t("login_placeholder_username", "Никнейм")}</label>
+          <input id="login_name" autoComplete="username" value={username} autoFocus disabled={busy}
+            onChange={event => setUsername(event.target.value)} />
+          <label htmlFor="login_password">{t("login_placeholder_code", "Пароль")}</label>
+          <div className={styles.password}>
+            <input id="login_password" type={show_password ? "text" : "password"} autoComplete="current-password"
+              value={code} onChange={event => setCode(event.target.value)} disabled={busy} />
+            <button type="button" disabled={busy} aria-pressed={show_password}
+              aria-label={t("show_password", "Показать пароль")} onClick={() => set_show_password(!show_password)}>
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M1 10Q10 -2 19 10Q10 22 1 10Z" />
+                <circle cx="10" cy="10" r="2.6" />
+                {show_password && <path d="m3 3 14 14" />}
+              </svg>
+            </button>
+          </div>
+          {error && <div role="alert" className={styles.error}>{error}</div>}
+          <button className={styles.primary} disabled={busy}>
+            {busy ? "…" : t("login_button", "Войти")}
           </button>
-        </div>
-        <button className={styles.btnRegister} onClick={() => setShowRegister(true)} disabled={busy}>
-          {t("register_button", "Зарегистрироваться")}
-        </button>
-
-        {error && <div className={styles.error}>{error}</div>}
-      </div>
-
-      {showRegister && (
-        <RegisterModal port={port} onClose={() => setShowRegister(false)} onSuccess={onRegisterSuccess} />
+          <button type="button" className={styles.link} disabled={busy}
+            onClick={() => { setError(""); set_show_password(false); setShowRegister(true); }}>
+            {t("register_button", "Зарегистрироваться")}
+          </button>
+        </form>
       )}
-    </div>
+    </main>
   );
 }

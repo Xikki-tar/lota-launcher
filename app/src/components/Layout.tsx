@@ -74,7 +74,9 @@ function SkinHead({ port, username }: { port: number | null; username: string })
 function DebugConsole({ port }: { port: number | null }) {
   const [lines, setLines] = useState<string[]>([]);
   const offsetRef = useRef(0);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const { t } = useI18n();
+  const log_body = useRef<HTMLDivElement>(null);
+  const follow_log = useRef(true);
   const pollRef   = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -102,16 +104,23 @@ function DebugConsole({ port }: { port: number | null }) {
   }, [port]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const body = log_body.current;
+    if (body && follow_log.current) body.scrollTop = body.scrollHeight;
   }, [lines]);
 
   return (
     <div className={styles.debugConsole}>
       <div className={styles.debugHeader}>
-        <span className={styles.debugTitle}>Консоль</span>
-        <button className={styles.debugClear} onClick={() => { setLines([]); }}>Очистить</button>
+        <span className={styles.debugTitle}>{t("debug_console", "Консоль")}</span>
+        <button className={styles.debugClear} disabled={!lines.length} onClick={() => { follow_log.current = true; setLines([]); }}>
+          {t("debug_clear", "Очистить")}
+        </button>
       </div>
-      <div className={styles.debugBody}>
+      <div className={styles.debugBody} ref={log_body} tabIndex={0} onScroll={event => {
+        const body = event.currentTarget;
+        follow_log.current = body.scrollHeight - body.scrollTop - body.clientHeight < 12;
+      }}>
+        {!lines.length && <span>{t("debug_empty", "Пока нет сообщений")}</span>}
         {lines.map((l, i) => (
           <div key={i} className={`${styles.debugLine} ${
             l.startsWith("[ERR]")  ? styles.debugLineErr  :
@@ -119,7 +128,6 @@ function DebugConsole({ port }: { port: number | null }) {
             l.startsWith("[MC]")   ? styles.debugLineMc   : ""
           }`}>{l}</div>
         ))}
-        <div ref={bottomRef} />
       </div>
     </div>
   );
@@ -327,7 +335,8 @@ export default function Layout({ onLogout }: LayoutProps) {
       <div className={`${styles.playStatus} ${isError ? styles.playError : ""}`}>
         {isError ? (
           <div className={styles.playErrorRow}>
-            <span className={styles.playErrorText}>{statusText}</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 1h6l4 4v6l-4 4H5l-4-4V5Z M8 4v5m0 1.5V12" /></svg>
+            <span role="alert" className={styles.playErrorText}>{statusText}</span>
             <button
               className={styles.errorHelpBtn}
               onClick={() => setErrorDetailsOpen(true)}
@@ -335,7 +344,7 @@ export default function Layout({ onLogout }: LayoutProps) {
               title={t("play_error_details", "Подробности ошибки")}
               aria-label={t("play_error_details", "Подробности ошибки")}
             >
-              ?
+              {t("play_error_details", "Подробности ошибки")}
             </button>
           </div>
         ) : statusText}

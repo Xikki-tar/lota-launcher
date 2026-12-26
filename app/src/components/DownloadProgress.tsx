@@ -17,15 +17,16 @@ export default function DownloadProgress({ id }: { id: string | null }) {
 
   return (
     <div className={styles.wrap}>
-      <div className={styles.bar}>
-        <div className={styles.fill} style={{ width: `${percent}%` }} />
-      </div>
       <div className={styles.meta}>
         <span className={styles.file} title={info.file ?? ""}>{info.file ?? ""}</span>
         <span className={styles.stats}>
           {speedText && <span>{speedText}</span>}
           <span>{percent}%</span>
         </span>
+      </div>
+      <div className={styles.bar} role="progressbar" aria-valuenow={percent}
+        aria-label={info.file || t("library_btn_downloading", "Загрузка")}>
+        <div className={styles.fill} style={{ width: `${percent}%` }} />
       </div>
     </div>
   );

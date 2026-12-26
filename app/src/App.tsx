@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
@@ -12,10 +12,10 @@ import Account from "./pages/Account";
 import Friends from "./pages/Friends";
 import ErrorBoundary from "./components/ErrorBoundary";
 import UpdateDialog from "./components/UpdateDialog";
-import LoadingDots from "./components/LoadingDots";
 import { BackendProvider, backendHeaders, setBackendKey } from "./lib/BackendContext";
 import { I18nProvider } from "./lib/I18nContext";
 import { checkForUpdate, isInAppUpdateMode, type UpdateCheckResult } from "./lib/update";
+import failure from "./components/ErrorBoundary.module.css";
 import "./App.css";
 
 type AppState = "loading" | "failed" | "login" | "main";
@@ -38,6 +38,7 @@ export default function App() {
   const [state, setState] = useState<AppState>("loading");
   const [startupError, setStartupError] = useState("");
   const [backendPort, setBackendPort] = useState<number | null>(null);
+  const update_shown = useRef(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [displayVersion, setDisplayVersion] = useState("");
 
@@ -48,14 +49,15 @@ export default function App() {
 
   useEffect(() => {
     if (state !== "main") return;
+    let active = true;
     const timer = setTimeout(async () => {
       try {
         const version = await getVersion();
         const info = await checkForUpdate(backendPort, version);
-        if (isInAppUpdateMode(info.mode) && info.update_available && info.url) setUpdateInfo(info);
+        if (active && !update_shown.current && isInAppUpdateMode(info.mode) && info.update_available && info.url) setUpdateInfo(info);
       } catch { /* ignore — silent background check */ }
     }, 3000);
-    return () => clearTimeout(timer);
+    return () => { active = false; clearTimeout(timer); };
   }, [state, backendPort]);
 
   async function initApp() {
@@ -81,7 +83,13 @@ export default function App() {
     return (
       <div className="app">
         <TitleBar version={displayVersion ? `v${displayVersion}` : undefined} />
-        <div className="splash"><LoadingDots label="Загрузка" /></div>
+        <main className="splash" role="status" aria-label="Загрузка Lota Launcher">
+          <div className="splashBrand">
+            <img src="/logo.png" alt="" draggable={false} />
+            <strong>Lota Launcher</strong>
+            <div className="splashPixels" aria-hidden="true"><i /><i /><i /><i /><i /></div>
+          </div>
+        </main>
       </div>
     );
   }
@@ -90,15 +98,21 @@ export default function App() {
     return (
       <div className="app">
         <TitleBar version={displayVersion ? `v${displayVersion}` : undefined} />
-        <div className="startupError" role="alert">
-          <div className="startupErrorTitle">Не удалось запустить лаунчер</div>
-          <div className="startupErrorText">
-            Фоновый процесс лаунчера не отвечает. Попробуй ещё раз. Если не поможет — переустанови лаунчер
-            и проверь, не блокирует ли его антивирус.
-          </div>
-          {startupError && <pre className="startupErrorDetails">{startupError}</pre>}
-          <button className="startupErrorRetry" onClick={initApp}>Повторить</button>
-        </div>
+        <main className={failure.root} role="alert">
+          <section>
+            <h1>Не удалось запустить лаунчер</h1>
+            <p>Не удалось получить данные от фонового процесса. Попробуй ещё раз.</p>
+            {startupError && (
+              <details>
+                <summary>Подробности ошибки</summary>
+                <pre tabIndex={0}>{startupError}</pre>
+              </details>
+            )}
+            <footer>
+              <button onClick={initApp}>Повторить</button>
+            </footer>
+          </section>
+        </main>
       </div>
     );
   }
@@ -121,7 +135,7 @@ export default function App() {
               <Route element={<Layout onLogout={() => setState("login")} />}>
                 <Route path="/home" element={<Home />} />
                 <Route path="/library" element={<Library />} />
-                <Route path="/settings" element={<Settings />} />
+                <Route path="/settings" element={<Settings on_update={info => { update_shown.current = true; setUpdateInfo(info); }} />} />
                 <Route path="/account" element={<Account />} />
                 <Route path="/friends" element={<Friends />} />
               </Route>

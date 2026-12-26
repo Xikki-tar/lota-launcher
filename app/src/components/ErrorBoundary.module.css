@@ -2,82 +2,69 @@
   flex: 1;
   min-height: 0;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
   padding: 32px;
-  background: #0B0A08;
-  color: #F18A80;
-}
-
-.title {
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.message {
-  max-width: 600px;
-  font-size: 12px;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-.trace {
-  max-width: 600px;
-  max-height: 200px;
-  margin: 0;
   overflow: auto;
-  font-size: 10px;
-  color: rgba(240, 100, 100, 0.5);
+  background: #0c0a08;
+  position: relative;
+  isolation: isolate;
+}
+.root::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: min(60vh, 34vw);
+  background: url("/sunset.png") center bottom / 100% auto no-repeat;
+  image-rendering: pixelated;
+  mask-image: linear-gradient(transparent, #0005);
+  z-index: -1;
+}
+.root section {
+  width: min(100%, 520px);
+  margin: auto;
+  padding: 28px;
+  background: #15100c;
+  border: 1px solid #392c1f;
+  border-radius: 14px;
+}
+.root h1, .root footer { display: flex; align-items: center; gap: 12px }
+.root h1 { font-size: 19px; line-height: 1.45 }
+.root h1::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  flex: none;
+  background: #e9a73e;
+  clip-path: polygon(39% 0,61% 0,61% 61%,39% 61%,39% 78%,61% 78%,61% 100%,39% 100%);
+}
+.root p { margin: 15px 0; color: #cdb9a2; font-size: 13px; line-height: 1.75 }
+.root summary { cursor: pointer; color: #baa892; font-size: 12px; width: fit-content }
+.root summary:hover, .root details[open] summary { color: #ffcb74 }
+.root pre {
+  padding: 14px;
+  margin-top: 12px;
+  max-height: 26vh;
+  overflow: auto;
+  background: #0c0a08;
+  border-radius: 7px;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
+  color: #cdb9a2;
+  font: 12px/1.6 monospace;
   user-select: text;
 }
-
-.btns {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
-.btnRetry,
-.btnReload {
-  min-height: 36px;
-  padding: 8px 16px;
-  border-radius: 12px;
-  font-size: 14px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-
-.btnRetry {
-  background: rgba(245, 180, 73, 0.18);
-  border: 1px solid rgba(245, 180, 73, 0.5);
-  color: #F5B449;
-}
-
-.btnRetry:hover {
-  background: rgba(245, 180, 73, 0.28);
-  border-color: rgba(245, 180, 73, 0.8);
-}
-
-.btnReload {
+.root footer { flex-wrap: wrap; margin-top: 24px }
+.root button {
+  min-height: 40px;
+  padding: 9px 16px;
+  font: inherit;
+  font-size: 13px;
+  border: 0;
+  border-radius: 7px;
   background: transparent;
-  border: 1px solid rgba(74, 53, 35, 0.45);
-  color: #9C8368;
+  color: #dbcbb7;
+  cursor: pointer;
 }
-
-.btnReload:hover {
-  background: rgba(42, 30, 22, 0.45);
-  border-color: rgba(233, 163, 68, 0.55);
-  color: #CBB79E;
-}
-
-.btnRetry:focus-visible,
-.btnReload:focus-visible {
-  outline: 2px solid rgba(245, 180, 73, 0.8);
-  outline-offset: 2px;
-}
+.root button:hover { background: #261b12 }
+.root button:first-child { background: #e9a73e; color: #211408; font-weight: bold }
+.root button:first-child:hover { background: #ffc261 }
+.root :focus-visible { outline: 2px solid #e9a73e; outline-offset: 3px }

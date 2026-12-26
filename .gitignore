@@ -29,6 +29,7 @@ devtools/
 .dev-port
 auth/build_api.py
 /target/
+/preview/
 /$tmp/
 *.swp
 *.swo

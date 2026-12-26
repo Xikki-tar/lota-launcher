@@ -7,6 +7,7 @@ import { useI18n } from "../lib/I18nContext";
 import { type Localized, langCode, loc } from "../lib/localized";
 import { trackTask, isTracking, useProgress } from "../lib/progressStore";
 import type { PageContext } from "../components/Layout";
+import Picker from "../components/Picker";
 import LoadingDots from "../components/LoadingDots";
 import DownloadProgress from "../components/DownloadProgress";
 import styles from "./Library.module.css";
@@ -46,70 +47,44 @@ interface OverlayProps {
 function InstanceOverlay({ mode, instance, builds, port, onClose, onSaved }: OverlayProps) {
   const { t, language } = useI18n();
   const lang = langCode(language);
-  const [visible, setVisible] = useState(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
 
   const sourceBuilds = builds.filter(b => !b.is_instance && !b._server);
 
-  const [name, setName]   = useState(instance?.name ?? "");
-  const [desc, setDesc]   = useState(loc(instance?.description, lang));
-  const [image, setImage] = useState(instance?.image ?? "");
-  const [buildIdx, setBuildIdx] = useState(0);
-  const [busy, setBusy]   = useState(false);
-  const [err, setErr]     = useState("");
-
-  const nameDirty  = useRef(!!instance);
-  const descDirty  = useRef(!!instance);
-  const imageDirty = useRef(!!instance);
+  const [source_key, set_source_key] = useState(sourceBuilds[0]?._build_key);
+  const build_index = sourceBuilds.findIndex(build => build._build_key === source_key);
+  const source = mode === "edit" ? instance : sourceBuilds[build_index];
+  const [draft_name, set_name] = useState<string>();
+  const [draft_desc, set_desc] = useState<string>();
+  const [draft_image, set_image] = useState<string>();
+  const name = draft_name ?? source?.name ?? "";
+  const desc = draft_desc ?? loc(source?.description, lang);
+  const image = draft_image ?? source?.image ?? "";
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
 
   useEffect(() => {
-    const id = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(id);
+    const panel = dialog.current!;
+    panel.showModal();
+    return () => panel.close();
   }, []);
-
-  // подтягиваем данные из выбранной сборки при создании
-  useEffect(() => {
-    if (mode === "edit") return;
-    const src = sourceBuilds[buildIdx];
-    if (!src) return;
-    if (!nameDirty.current)  setName(src.name ?? "");
-    if (!descDirty.current)  setDesc(loc(src.description, lang));
-    if (!imageDirty.current && src.image) setImage(src.image);
-  }, [buildIdx]);
-
-  function handleClose() {
-    setVisible(false);
-    closeTimer.current = setTimeout(onClose, 180);
-  }
-
-  useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
 
   async function handleSubmit() {
     if (!name.trim()) { setErr(t("library_instance_error_name", "Введите название экземпляра.")); return; }
-    if (mode === "create" && sourceBuilds.length === 0) { setErr(t("library_instance_error_build", "Нет доступных сборок.")); return; }
+    if (!source) { setErr(t("library_instance_error_build", "Нет доступных сборок.")); return; }
     setBusy(true); setErr("");
     try {
-      if (mode === "create") {
-        const src = sourceBuilds[buildIdx];
-        await apiPost(port, "/library/instance/create", {
-          name: name.trim(),
-          description: desc.trim(),
-          image: image.trim(),
-          build: src,
-          _source_build_id: src?.id,
-        });
-      } else if (instance) {
-        await apiPost(port, "/library/instance/update", {
-          id: instance.id,
-          name: name.trim(),
-          description: desc.trim(),
-          image: image.trim(),
-        });
-      }
+      const fields = { name: name.trim(), description: desc.trim(), image: image.trim() };
+      const result = mode === "create"
+        ? await apiPost<{ ok: boolean }>(port, "/library/instance/create", {
+            ...fields, build: source, _source_build_id: source.id,
+          })
+        : await apiPost<{ ok: boolean }>(port, "/library/instance/update", { ...fields, id: source.id });
+      if (!result.ok) throw new Error("instance_save_failed");
       invalidateCache("/library/catalog");
       onSaved();
-      handleClose();
-    } catch { setErr("Ошибка сохранения."); }
+      onClose();
+    } catch { setErr(t("instance_save_failed", "Не удалось сохранить экземпляр.")); }
     finally { setBusy(false); }
   }
 
@@ -117,11 +92,12 @@ function InstanceOverlay({ mode, instance, builds, port, onClose, onSaved }: Ove
     if (!instance) return;
     setBusy(true);
     try {
-      await apiDelete(port, "/library/instance", { id: instance.id });
+      const result = await apiDelete<{ ok: boolean }>(port, "/library/instance", { id: instance.id });
+      if (!result.ok) throw new Error("instance_delete_failed");
       invalidateCache("/library/catalog");
       onSaved();
-      handleClose();
-    } catch { setErr("Ошибка удаления."); }
+      onClose();
+    } catch { setErr(t("instance_delete_failed", "Не удалось удалить экземпляр.")); }
     finally { setBusy(false); }
   }
 
@@ -131,78 +107,60 @@ function InstanceOverlay({ mode, instance, builds, port, onClose, onSaved }: Ove
       directory: false,
       filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
     });
-    if (typeof path === "string") { setImage(path); imageDirty.current = true; }
+    if (typeof path === "string") set_image(path);
   }
 
-  const overlayClass = `${styles.instanceOverlay} ${visible ? styles.instanceOverlayVisible : ""}`;
-
   return (
-    <div className={overlayClass} onClick={e => e.target === e.currentTarget && handleClose()}>
-      <div className={styles.instancePanel}>
-        <div className={styles.instanceTitle}>
-          {mode === "create" ? t("library_instance_title", "Новый экземпляр") : t("library_btn_edit_instance", "Изменить") + " экземпляр"}
-        </div>
-        <div className={styles.instanceSubtitle}>{t("library_instance_subtitle", "Задайте основные параметры сборки.")}</div>
-
-        <div className={styles.instanceFieldLabel}>{t("library_instance_name", "Название")}</div>
-        <input
-          className={styles.instanceField}
-          value={name}
-          onChange={e => { setName(e.target.value); nameDirty.current = true; }}
-          placeholder={t("library_instance_name", "Название экземпляра")}
-        />
-
-        <div className={styles.instanceFieldLabel}>{t("library_instance_desc", "Описание")}</div>
-        <textarea
-          className={styles.instanceTextarea}
-          value={desc}
-          onChange={e => { setDesc(e.target.value); descDirty.current = true; }}
-          placeholder={t("library_instance_desc", "Описание (необязательно)")}
-        />
-
-        <div className={styles.instanceFieldLabel}>{t("library_instance_image", "Картинка")}</div>
-        <div className={styles.instanceRow}>
-          <input
-            className={`${styles.instanceField} ${styles.instanceFieldGrow}`}
-            value={image}
-            onChange={e => { setImage(e.target.value); imageDirty.current = true; }}
-            placeholder={t("library_instance_image", "Путь к изображению")}
-          />
-          <button className={styles.ghostBtn} onClick={onImageFile}>{t("library_instance_browse", "Обзор")}</button>
-        </div>
-
-        {mode === "create" && (
-          <>
-            <div className={styles.instanceFieldLabel}>{t("library_instance_build", "Версия сборки")}</div>
-            <select
-              className={styles.instanceField}
-              value={buildIdx}
-              onChange={e => setBuildIdx(Number(e.target.value))}
-              disabled={sourceBuilds.length === 0}
-            >
-              {sourceBuilds.length === 0
-                ? <option>{t("library_instance_error_build", "Нет доступных сборок")}</option>
-                : sourceBuilds.map((b, i) => (
-                    <option key={i} value={i}>{b.name ?? "—"} {b.version ?? ""}</option>
-                  ))
-              }
-            </select>
-          </>
-        )}
-
-        {err && <div className={styles.instanceError}>{err}</div>}
-
-        <div className={styles.instanceBtns}>
-          <button className={styles.ghostBtn} onClick={handleClose} disabled={busy}>{t("library_instance_cancel", "Отмена")}</button>
-          {mode === "edit" && (
-            <button className={styles.btnSecondary} onClick={handleDelete} disabled={busy}>{t("library_instance_delete", "Удалить")}</button>
+    <dialog ref={dialog} className={styles.instancePanel} aria-labelledby="instance_title"
+      onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
+      onClick={event => { if (!busy && event.target === event.currentTarget) onClose(); }}>
+      <form onSubmit={event => { event.preventDefault(); if (!busy) handleSubmit(); }}>
+        <h2 id="instance_title">{mode === "create"
+          ? t("library_instance_title", "Новый экземпляр")
+          : t("instance_edit_title", "Изменить экземпляр")}</h2>
+        <fieldset disabled={busy}>
+          {mode === "create" && (
+            <div>
+              <label id="build_label" htmlFor="build_picker">{t("library_instance_build", "Версия сборки")}</label>
+              <Picker id="build" options={sourceBuilds.map(b => [b.name, b.version].filter(Boolean).join(" · "))}
+                selected={build_index} choose={index => set_source_key(sourceBuilds[index]._build_key)} empty={t("library_instance_error_build", "Нет доступных сборок")} />
+            </div>
           )}
-          <button className={styles.btnAccent} onClick={handleSubmit} disabled={busy}>
-            {busy ? "..." : mode === "create" ? t("library_instance_create", "Создать") : t("library_instance_save", "Сохранить")}
+          <div>
+            <label htmlFor="instance_name">{t("library_instance_name", "Название")}</label>
+            <input id="instance_name" value={name} autoFocus
+              onChange={event => set_name(event.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="instance_desc">{t("library_instance_desc", "Описание")}</label>
+            <textarea id="instance_desc" rows={3} value={desc}
+              onChange={event => set_desc(event.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="instance_image">{t("library_instance_image", "Картинка")}</label>
+            <div className={styles.instanceRow}>
+              <input id="instance_image" value={image}
+                onChange={event => set_image(event.target.value)} />
+              <button type="button" className={styles.ghostBtn} onClick={onImageFile}>{t("library_instance_browse", "Обзор")}</button>
+            </div>
+          </div>
+        </fieldset>
+        {err && <div role="alert" className={styles.instanceError}>{err}</div>}
+        <footer>
+          {mode === "edit" && (
+            <button type="button" className={styles.btnSecondary} onClick={handleDelete} disabled={busy}>
+              {t("library_instance_delete", "Удалить")}
+            </button>
+          )}
+          <button type="button" className={styles.ghostBtn} onClick={onClose} disabled={busy}>
+            {t("library_instance_cancel", "Отмена")}
           </button>
-        </div>
-      </div>
-    </div>
+          <button type="submit" className={styles.btnAccent} disabled={busy || !source}>
+            {busy ? "…" : mode === "create" ? t("library_instance_create", "Создать") : t("library_instance_save", "Сохранить")}
+          </button>
+        </footer>
+      </form>
+    </dialog>
   );
 }
 

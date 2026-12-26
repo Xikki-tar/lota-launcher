@@ -1,89 +1,43 @@
-@keyframes overlayIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes dialogIn  { from { opacity: 0; transform: scale(0.94) translateY(6px); }
-                       to   { opacity: 1; transform: scale(1)    translateY(0);    } }
-
-.dialogOverlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(7, 5, 3, 0.72);
+.dialog {
+  --gold: #e9a73e;
+  margin: auto;
+  width: min(428px, 90vw);
+  max-height: 85vh;
+  background: #15100c;
+  color: #efe1cf;
+  border: 1px solid #392c1f;
+  border-radius: 14px;
+  scrollbar-color: #483421 transparent;
+  scrollbar-width: thin;
+}
+.dialog::backdrop { background: #070503c9 }
+.dialog section { padding: 26px }
+.dialog header, .release, .dialog footer {
   display: flex;
   align-items: center;
-  justify-content: center;
-  z-index: 200;
-  animation: overlayIn 180ms ease both;
-}
-
-.dialog {
-  background: linear-gradient(135deg, #17120E 0%, #1E1610 100%);
-  border: 1px solid #2E2014;
-  border-radius: 18px;
-  padding: 20px;
-  width: 100%;
-  max-width: 420px;
-  display: flex;
-  flex-direction: column;
   gap: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
-  animation: dialogIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-
-.dialogTitle {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 1.0px;
-  text-transform: uppercase;
-  color: #9C8368;
-}
-
-.dialogText {
-  font-size: 14px;
-  color: #CBB79E;
-  line-height: 1.5;
-  white-space: pre-line;
-}
-
-.dialogBtns {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.btnDialogPrimary {
-  width: 100%;
-  padding: 8px 14px;
-  background: rgba(245, 180, 73, 0.18);
-  border: 1px solid rgba(245, 180, 73, 0.5);
-  border-radius: 12px;
-  color: #F5B449;
-  font-size: 14px;
-  font-family: inherit;
-  cursor: pointer;
-  min-height: 36px;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.btnDialogPrimary:hover {
-  background: rgba(245, 180, 73, 0.28);
-  border-color: rgba(245, 180, 73, 0.8);
-}
-
-.btnDialogClose {
-  width: 100%;
-  padding: 6px 14px;
+.dialog header svg { width: 18px; fill: var(--gold); flex: none }
+.dialog h2 { font-size: 18px; line-height: 1.4 }
+.release { margin-top: 22px; color: #baa892; font-size: 13px; overflow-wrap: anywhere }
+.release strong { color: #ffcb74; font-size: 15px }
+.release span { white-space: nowrap }
+.release strong + span { border-left: 1px solid #483421; padding-left: 12px }
+.dialog p { margin-top: 14px; font-size: 13px; line-height: 1.7; color: #cdb9a2; overflow-wrap: anywhere }
+.dialog [role=alert] { color: #f0a493; white-space: pre-line }
+.dialog footer { justify-content: flex-end; margin-top: 24px }
+.dialog button {
+  min-height: 40px;
+  padding: 9px 16px;
   background: transparent;
-  border: 1px solid rgba(74, 53, 35, 0.45);
-  border-radius: 10px;
-  color: #9C8368;
-  font-size: 12px;
-  font-family: inherit;
+  border: none;
+  border-radius: 7px;
+  color: #dbcbb7;
+  font: inherit;
+  font-size: 13px;
   cursor: pointer;
-  min-height: 28px;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
-
-.btnDialogClose:hover {
-  background: rgba(42, 30, 22, 0.45);
-  border-color: rgba(233, 163, 68, 0.55);
-  color: #CBB79E;
-}
-
+.dialog button:hover { background: #261b12 }
+.dialog button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
+.dialog .primary { background: var(--gold); color: #211408; font-weight: bold }
+.dialog .primary:hover { background: #ffc261 }

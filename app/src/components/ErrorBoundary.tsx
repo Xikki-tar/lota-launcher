@@ -21,19 +21,22 @@ interface FallbackProps {
 
 function ErrorFallback({ error, componentStack, onRetry }: FallbackProps) {
   const { t } = useI18n();
-  const trace = [error.stack, componentStack.trim()].filter(Boolean).join("\n\n");
+  const trace = [error.stack || error.message || error.name, componentStack.trim()].filter(Boolean).join("\n\n");
   return (
-    <div className={styles.root} role="alert">
-      <div className={styles.title}>{t("render_error_title", "Что-то пошло не так")}</div>
-      <div className={styles.message}>{error.message || error.name}</div>
-      {trace && <pre className={styles.trace}>{trace}</pre>}
-      <div className={styles.btns}>
-        <button className={styles.btnRetry} onClick={onRetry}>{t("btn_retry", "Попробовать снова")}</button>
-        <button className={styles.btnReload} onClick={() => window.location.reload()}>
-          {t("btn_reload", "Перезагрузить")}
-        </button>
-      </div>
-    </div>
+    <main className={styles.root} role="alert">
+      <section>
+        <h1>{t("render_error_title", "Что-то пошло не так")}</h1>
+        <p>{t("render_error_hint", "Не удалось показать страницу. Попробуй ещё раз или перезагрузи интерфейс.")}</p>
+        <details>
+          <summary>{t("play_error_details", "Подробности ошибки")}</summary>
+          <pre tabIndex={0}>{trace}</pre>
+        </details>
+        <footer>
+          <button onClick={onRetry}>{t("btn_retry", "Попробовать снова")}</button>
+          <button onClick={() => window.location.reload()}>{t("btn_reload", "Перезагрузить")}</button>
+        </footer>
+      </section>
+    </main>
   );
 }
 
